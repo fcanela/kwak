@@ -81,7 +81,8 @@ func TestPiLeavesForeignFiles(t *testing.T) {
 		}
 	}
 	write(t, mcp, `[1,2]`)
-	if code, _, errOut := runSetup(t, e, "pi", "--write"); code != 1 || !strings.Contains(errOut, "mcp.json") || read(t, mcp) != `[1,2]` {
+	if code, _, errOut := runSetup(t, e, "pi", "--write"); code != 1 || strings.Count(errOut, "mcp.json") != 1 ||
+		!strings.Contains(errOut, "mcp.json: not valid: ") || read(t, mcp) != `[1,2]` {
 		t.Fatalf("bad mcp.json: exit %d: %s", code, errOut)
 	}
 }
@@ -286,7 +287,8 @@ func TestDoctorPiProblems(t *testing.T) {
 	}{
 		{"a foreign extension", "// mine\n", "", "kwak.ts is an extension kwak did not write"},
 		{"a foreign server", "", `{"mcpServers":{"kwak":{"command":"node","args":["x.mjs"]}}}`, "has an MCP server named kwak that kwak did not write"},
-		{"an invalid mcp.json", "", `[1,2]`, "mcp.json: mcp.json is not valid"},
+		{"an invalid mcp.json", "", `[1,2]`, "mcp.json: not valid: "},
+		{"mcpServers that is not an object", "", `{"mcpServers":[1]}`, `mcp.json: "mcpServers" is not an object: `},
 	}
 	for _, c := range cases {
 		dir := t.TempDir()
@@ -306,7 +308,9 @@ func TestDoctorPiProblems(t *testing.T) {
 		d.fill()
 		d.checkPi(&report{w: &out})
 		got := out.String()
-		if strings.Count(got, "warn  pi:") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ok    pi:") {
+		// The file is named once, by its path.
+		if strings.Count(got, "warn  pi:") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ok    pi:") ||
+			strings.Count(got, "mcp.json") > 1 {
 			t.Errorf("%s:\n%s", c.name, got)
 		}
 	}

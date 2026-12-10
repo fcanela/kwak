@@ -65,11 +65,11 @@ func loadPiMCP(existing []byte) (doc, servers *object, err error) {
 		return doc, servers, nil
 	}
 	if doc, err = parseObject(existing); err != nil {
-		return nil, nil, fmt.Errorf("mcp.json is not valid: %v", err)
+		return nil, nil, fmt.Errorf("not valid: %v", err)
 	}
 	if raw, ok := doc.vals["mcpServers"]; ok && string(raw) != "null" {
 		if servers, err = parseObject(raw); err != nil {
-			return nil, nil, fmt.Errorf("mcp.json: \"mcpServers\" is not an object: %v", err)
+			return nil, nil, fmt.Errorf("\"mcpServers\" is not an object: %v", err)
 		}
 	}
 	return doc, servers, nil

@@ -124,7 +124,7 @@ func TestOutputExact(t *testing.T) {
 		stdin := `{"session_id":"` + wiretest.ClaudeSession + `","cwd":"/x","hook_event_name":"` + c.hev + `","stop_hook_active":` +
 			map[bool]string{true: "true", false: "false"}[c.active] + `}`
 		var out bytes.Buffer
-		code := Run(c.h, c.event, strings.NewReader(stdin), &out, canned(wire.HookResponse{V: 1, OK: true, Text: text}, nil), nil)
+		code := Run(c.h, c.event, strings.NewReader(stdin), &out, canned(wire.HookResponse{V: 1, OK: true, Text: text}, nil), nil, nil)
 		if code != 0 {
 			t.Errorf("%s %s: exit %d", c.h, c.event, code)
 		}
@@ -153,7 +153,7 @@ func TestRunPrintsNothing(t *testing.T) {
 	}
 	for _, c := range cases {
 		var out bytes.Buffer
-		if code := Run(wire.HarnessClaude, c.event, strings.NewReader(c.stdin), &out, c.call, nil); code != 0 {
+		if code := Run(wire.HarnessClaude, c.event, strings.NewReader(c.stdin), &out, c.call, nil, nil); code != 0 {
 			t.Errorf("%s: exit %d", c.name, code)
 		}
 		if out.Len() != 0 {
@@ -187,7 +187,7 @@ func TestRunTolerantStdin(t *testing.T) {
 			return wire.HookResponse{V: 1, OK: true, Text: "t"}, nil
 		}
 		var out bytes.Buffer
-		Run(wire.HarnessClaude, wire.EventStop, strings.NewReader(c.stdin), &out, call, nil)
+		Run(wire.HarnessClaude, wire.EventStop, strings.NewReader(c.stdin), &out, call, nil, nil)
 		if !c.check(got) {
 			t.Errorf("%s: request %+v", c.name, got)
 		}
@@ -215,7 +215,7 @@ func TestToolInputOnlyForKwakTools(t *testing.T) {
 			got = r
 			return wire.HookResponse{V: 1, OK: true}, nil
 		}
-		Run(c.h, wire.EventPostTool, strings.NewReader(c.stdin), &bytes.Buffer{}, call, nil)
+		Run(c.h, wire.EventPostTool, strings.NewReader(c.stdin), &bytes.Buffer{}, call, nil, nil)
 		b, _ := json.Marshal(got.ToolInput)
 		if string(b) != c.want {
 			t.Errorf("%s %s: tool_input %s, want %s", c.h, c.stdin, b, c.want)
@@ -240,7 +240,7 @@ func TestListenerDown(t *testing.T) {
 			start := time.Now()
 			var out, errOut bytes.Buffer
 			code := mainWith([]string{"claude", event}, strings.NewReader(`{"session_id":"`+wiretest.ClaudeSession+`"}`),
-				&out, &errOut, func() (string, error) { return sock, nil }, nil)
+				&out, &errOut, func() (string, error) { return sock, nil }, nil, nil)
 			took := time.Since(start)
 			if code != 0 || out.Len() != 0 || errOut.Len() != 0 {
 				t.Errorf("%s %s: exit %d, stdout %q, stderr %q", sock, event, code, out.String(), errOut.String())
@@ -255,7 +255,7 @@ func TestListenerDown(t *testing.T) {
 func TestSocketPathError(t *testing.T) {
 	var out bytes.Buffer
 	code := mainWith([]string{"codex", "prompt"}, strings.NewReader(`{}`), &out, &bytes.Buffer{},
-		func() (string, error) { return "", errors.New("no HOME") }, nil)
+		func() (string, error) { return "", errors.New("no HOME") }, nil, nil)
 	if code != 0 || out.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
@@ -266,7 +266,7 @@ func TestListenerHung(t *testing.T) {
 	start := time.Now()
 	var out bytes.Buffer
 	code := mainWith([]string{"claude", "session-end"}, strings.NewReader(`{"session_id":"s"}`), &out, &bytes.Buffer{},
-		func() (string, error) { return l.path, nil }, nil)
+		func() (string, error) { return l.path, nil }, nil, nil)
 	took := time.Since(start)
 	if code != 0 || out.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
@@ -288,7 +288,7 @@ func TestSessionStartWaitsForASlowListener(t *testing.T) {
 	})
 	var out bytes.Buffer
 	code := mainWith([]string{"claude", "session-start"}, strings.NewReader(`{"session_id":"s","cwd":"/tmp","source":"resume"}`),
-		&out, &bytes.Buffer{}, func() (string, error) { return l.path, nil }, nil)
+		&out, &bytes.Buffer{}, func() (string, error) { return l.path, nil }, nil, nil)
 	if code != 0 || !strings.Contains(out.String(), "late but shown") {
 		t.Fatalf("exit %d, stdout %q", code, out.String())
 	}
@@ -297,7 +297,7 @@ func TestSessionStartWaitsForASlowListener(t *testing.T) {
 func TestUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"claude"}, {"vim", "prompt"}, {"claude", "pre-tool"}, {"claude", "prompt", "x"}} {
 		var out, errOut bytes.Buffer
-		code := mainWith(args, strings.NewReader(""), &out, &errOut, func() (string, error) { return "/nonexistent", nil }, nil)
+		code := mainWith(args, strings.NewReader(""), &out, &errOut, func() (string, error) { return "/nonexistent", nil }, nil, nil)
 		if code != 0 || out.Len() != 0 || !strings.Contains(errOut.String(), "usage: kwak hook") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errOut.String())
 		}
@@ -350,7 +350,7 @@ func TestMirrorIPC(t *testing.T) {
 		reply := row.Reply
 		l := serve(t, func(string) string { return reply })
 		var out bytes.Buffer
-		code := Run(req.Harness, req.Event, strings.NewReader(stdin), &out, Dial(l.path), chain)
+		code := Run(req.Harness, req.Event, strings.NewReader(stdin), &out, Dial(l.path), chain, nil)
 		if code != 0 {
 			t.Errorf("%s: exit %d", row.Name, code)
 		}
@@ -374,5 +374,35 @@ func TestMirrorIPC(t *testing.T) {
 	}
 	if len(seen) < 20 {
 		t.Errorf("only %d hook rows", len(seen))
+	}
+}
+
+// The hook reports the harness's folder variables that are set, and nothing else from its
+// environment.
+func TestHookReportsFolderVariables(t *testing.T) {
+	l := serve(t, func(string) string { return `{"v":1,"ok":true,"text":""}` })
+	env := map[string]string{
+		"CLAUDE_CONFIG_DIR": "/home/u/.claude-work",
+		"ANTHROPIC_API_KEY": "sk-secret",
+		"CODEX_HOME":        "/home/u/.codex-work",
+	}
+	stdin := `{"session_id":"` + wiretest.ClaudeSession + `","cwd":"/tmp"}`
+	Run(wire.HarnessClaude, wire.EventPrompt, strings.NewReader(stdin), &bytes.Buffer{}, Dial(l.path), nil,
+		func(k string) string { return env[k] })
+	Run(wire.HarnessClaude, wire.EventPrompt, strings.NewReader(stdin), &bytes.Buffer{}, Dial(l.path), nil,
+		func(string) string { return "" })
+	got := l.lines()
+	if len(got) != 2 {
+		t.Fatalf("%d requests", len(got))
+	}
+	var with, without wire.HookRequest
+	if json.Unmarshal([]byte(got[0]), &with) != nil || json.Unmarshal([]byte(got[1]), &without) != nil {
+		t.Fatalf("requests %q", got)
+	}
+	if len(with.Env) != 1 || with.Env["CLAUDE_CONFIG_DIR"] != "/home/u/.claude-work" || strings.Contains(got[0], "sk-secret") {
+		t.Fatalf("with folders set: %s", got[0])
+	}
+	if without.Env != nil || strings.Contains(got[1], `"env"`) {
+		t.Fatalf("with none set: %s", got[1])
 	}
 }

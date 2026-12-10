@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/secrets"
 	"github.com/fcanela/kwak/internal/wire"
@@ -129,8 +130,9 @@ func (d *DoctorDeps) run(r *report) {
 	d.checkListener(r)
 	d.checkResponder(r)
 	d.checkPath(r)
-	d.checkClaude(r)
-	d.checkCodex(r)
+	for _, in := range ordered() {
+		in.doctor(d, r)
+	}
 }
 
 func (d *DoctorDeps) checkBus(r *report) bool {
@@ -262,8 +264,21 @@ func (d *DoctorDeps) checkResponder(r *report) {
 	if (len(c.ResponderCommand) == 0) != (len(c.ResponderContinue) == 0) {
 		r.line("warn", "responder", "set both responder_command and responder_continue, or neither; no responder run starts")
 	}
-	if len(c.ResponderCommand) == 0 && c.ResumeExe[wire.HarnessClaude] == "" {
-		r.line("warn", "responder", "no path of claude for its runs; run kwak config resume-exe in your own terminal")
+	h, known := harness.Lookup(c.Responders())
+	switch {
+	case !known:
+		r.line("warn", "responder", "responder_harness %q is not a harness this kwak knows; no responder run starts", c.Responders())
+	case len(c.ResponderCommand) == 0 && h.Responder == nil:
+		r.line("warn", "responder", "kwak has no responder command for %s; set responder_command and responder_continue", h.Name)
+	case len(c.ResponderCommand) == 0 && c.ResumeExe[h.Name] == "":
+		r.line("warn", "responder", "no path of %s for its runs; run %s in your own terminal", h.BinaryName(), h.ResumeExeCommand())
+	}
+	if known {
+		for name := range c.ResponderEnv {
+			if !slices.Contains(h.FolderEnv, name) {
+				r.line("warn", "responder", "responder_env sets %s, which is not a folder variable of %s; it is ignored", name, h.Name)
+			}
+		}
 	}
 	switch {
 	case d.Dev:

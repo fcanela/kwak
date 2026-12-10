@@ -1,6 +1,6 @@
-// Package setup is `kwak setup claude|codex [--write|--remove]` and `kwak doctor`. setup prints
+// Package setup is `kwak setup <harness> [--write|--remove]` and `kwak doctor`. setup prints
 // the harness config (spec 6.2, 6.3); for Codex it can also merge it into $CODEX_HOME or remove
-// it. It never writes Claude Code's config. doctor only reads.
+// it. It never writes Claude Code's config. doctor only reads. Each harness has one installer.
 package setup
 
 import (
@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/fcanela/kwak/internal/atomicfile"
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -28,21 +29,79 @@ const EnvCodexHome = "CODEX_HOME"
 // AllowRule is the Claude Code permission rule that lets kwak's tools run without a prompt.
 const AllowRule = "mcp__plugin_kwak_kwak__*"
 
+// installer is what `kwak setup <harness>` and `kwak doctor` do for one harness.
+type installer struct {
+	usage string
+	steps func(e env) (string, error)
+	// write and remove change the harness's config for --write and --remove; nil when kwak only
+	// prints the steps, and then refuse says why.
+	write, remove func(w io.Writer, e env) error
+	refuse        string
+	doctor        func(d *DoctorDeps, r *report)
+}
+
+var installers = map[wire.Harness]installer{
+	wire.HarnessClaude: {
+		usage:  "kwak setup claude",
+		steps:  func(env) (string, error) { return claudeSteps(), nil },
+		refuse: "kwak setup claude only prints the steps. It never writes Claude Code's settings.",
+		doctor: (*DoctorDeps).checkClaude,
+	},
+	wire.HarnessCodex: {
+		usage: "kwak setup codex [--write | --remove] [--exe <path>] [--home <dir>]",
+		steps: func(e env) (string, error) {
+			if e.exeErr != nil {
+				return "", e.exeErr
+			}
+			return codexSteps(e.exe, e.goos), nil
+		},
+		write:  devGuard(writeCodex),
+		remove: devGuard(removeCodex),
+		doctor: (*DoctorDeps).checkCodex,
+	},
+}
+
+// devGuard keeps a dev build out of the default Codex home (decision 40).
+func devGuard(f func(io.Writer, env) error) func(io.Writer, env) error {
+	return func(w io.Writer, e env) error {
+		if e.dev && !e.homeSet {
+			return errors.New(textDevCodexHome)
+		}
+		return f(w, e)
+	}
+}
+
+// Has reports whether `kwak setup` knows harness h.
+func Has(h wire.Harness) bool {
+	_, ok := installers[h]
+	return ok
+}
+
+// ordered lists the installers in the order of harness.All.
+func ordered() []installer {
+	var out []installer
+	for _, h := range harness.All {
+		if in, ok := installers[h.Name]; ok {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
 // Print writes the harness steps that `kwak setup <h>` prints. Bare `kwak setup` calls it too.
 func Print(w io.Writer, h wire.Harness) error {
-	switch h {
-	case wire.HarnessClaude:
-		_, err := io.WriteString(w, claudeSteps())
-		return err
-	case wire.HarnessCodex:
-		exe, err := executable()
-		if err != nil {
-			return err
-		}
-		_, err = io.WriteString(w, codexSteps(exe, runtime.GOOS))
+	in, ok := installers[h]
+	if !ok {
+		return fmt.Errorf("setup: unknown harness %q", h)
+	}
+	e := env{goos: runtime.GOOS}
+	e.exe, e.exeErr = executable()
+	text, err := in.steps(e)
+	if err != nil {
 		return err
 	}
-	return fmt.Errorf("setup: unknown harness %q", h)
+	_, err = io.WriteString(w, text)
+	return err
 }
 
 func executable() (string, error) {
@@ -74,7 +133,7 @@ func codexSteps(exe, goos string) string {
 const trustStep = "# Then run codex (the TUI) once and choose \"Review hooks\" or \"Trust all and continue\".\n" +
 	"# Until then codex exec skips kwak's hooks without a word. Tools still work.\n"
 
-// Main is `kwak setup claude|codex [--write|--remove]`.
+// Main is `kwak setup <harness> [--write|--remove]`.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return mainFor(false, args, stdout, stderr)
 }
@@ -86,36 +145,57 @@ func DevMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func mainFor(dev bool, args []string, stdout, stderr io.Writer) int {
-	home := os.Getenv(EnvCodexHome)
-	explicit := home != ""
-	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = filepath.Join(h, ".codex")
-		}
-	}
 	exe, err := executable()
 	if err != nil {
 		fmt.Fprintln(stderr, "kwak setup:", err)
 		return 1
 	}
-	return run(args, stdout, stderr, env{codexHome: home, exe: exe, goos: runtime.GOOS, dev: dev, homeSet: explicit})
+	userHome, _ := os.UserHomeDir()
+	return run(args, stdout, stderr, env{getenv: os.Getenv, userHome: userHome, exe: exe, goos: runtime.GOOS, dev: dev})
 }
 
 type env struct {
-	codexHome string
-	exe       string
-	goos      string
-	dev       bool // a dev build
-	homeSet   bool // CODEX_HOME was set, not the ~/.codex default
+	// home is the harness's folder: --home, else its main folder variable, else its default
+	// folder in userHome (resolveHome). homeSet: --home or the variable named it.
+	home     string
+	homeSet  bool
+	getenv   func(string) string
+	userHome string
+	exe      string
+	exeErr   error // why exe is unknown, for Print
+	goos     string
+	dev      bool // a dev build
+}
+
+// resolveHome fills e.home for harness h when the caller did not: the folder variable of the
+// harness, else its default folder.
+func (e *env) resolveHome(h *harness.Harness) {
+	if e.home != "" || e.getenv == nil || len(h.FolderEnv) == 0 {
+		return
+	}
+	if v := e.getenv(h.FolderEnv[0]); v != "" {
+		e.home, e.homeSet = v, true
+		return
+	}
+	if e.userHome != "" && h.DefaultFolder != "" {
+		e.home = filepath.Join(e.userHome, h.DefaultFolder)
+	}
 }
 
 // textDevCodexHome is why a dev build refuses to write the default Codex home.
-const textDevCodexHome = "this is a dev build, so it changes Codex's config only in a CODEX_HOME you set " +
-	"(for example CODEX_HOME=$HOME/.codex-kwak-dev), never in ~/.codex, which your real kwak uses"
+const textDevCodexHome = "this is a dev build, so it changes Codex's config only in a folder you name with --home or " +
+	"CODEX_HOME (for example CODEX_HOME=$HOME/.codex-kwak-dev), never in ~/.codex, which your real kwak uses"
 
-const usage = "usage: kwak setup claude | kwak setup codex [--write | --remove] [--exe <path>]"
+func usage() string {
+	var forms []string
+	for _, in := range ordered() {
+		forms = append(forms, in.usage)
+	}
+	return "usage: " + strings.Join(forms, " | ")
+}
 
 func run(args []string, stdout, stderr io.Writer, e env) int {
+	usage := usage()
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -125,6 +205,7 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 	write := fs.Bool("write", false, "")
 	remove := fs.Bool("remove", false, "")
 	exe := fs.String("exe", "", "")
+	home := fs.String("home", "", "")
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || (*write && *remove) {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -145,36 +226,43 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		}
 		e.exe = filepath.Clean(*exe)
 	}
-	switch wire.Harness(args[0]) {
-	case wire.HarnessClaude:
-		if mode != "" || *exe != "" {
-			fmt.Fprintln(stderr, "kwak setup claude only prints the steps. It never writes Claude Code's settings.")
+	h := args[0]
+	in, ok := installers[wire.Harness(h)]
+	hs, known := harness.Lookup(wire.Harness(h))
+	if !ok || !known {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	if in.write == nil && (mode != "" || *exe != "" || *home != "") {
+		fmt.Fprintln(stderr, in.refuse)
+		return 2
+	}
+	if *home != "" {
+		// --home names the harness's folder, before its folder variable and its default.
+		if !filepath.IsAbs(*home) {
+			fmt.Fprintf(stderr, "kwak setup: --home %q is not an absolute path\n", *home)
 			return 2
 		}
-		fmt.Fprint(stdout, claudeSteps())
-		return 0
-	case wire.HarnessCodex:
-		if e.dev && mode != "" && !e.homeSet {
-			fmt.Fprintln(stderr, "kwak setup codex:", textDevCodexHome)
-			return 1
-		}
-		var err error
-		switch mode {
-		case "":
-			fmt.Fprint(stdout, codexSteps(e.exe, e.goos))
-		case "--write":
-			err = writeCodex(stdout, e)
-		case "--remove":
-			err = removeCodex(stdout, e)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, "kwak setup codex:", err)
-			return 1
-		}
-		return 0
+		e.home, e.homeSet = filepath.Clean(*home), true
 	}
-	fmt.Fprintln(stderr, usage)
-	return 2
+	e.resolveHome(hs)
+	var err error
+	switch mode {
+	case "":
+		var text string
+		if text, err = in.steps(e); err == nil {
+			fmt.Fprint(stdout, text)
+		}
+	case "--write":
+		err = in.write(stdout, e)
+	case "--remove":
+		err = in.remove(stdout, e)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "kwak setup %s: %v\n", h, err)
+		return 1
+	}
+	return 0
 }
 
 func readOptional(path string) ([]byte, error) {
@@ -213,11 +301,11 @@ func writeAtomic(path string, data []byte) error {
 }
 
 func writeCodex(w io.Writer, e env) error {
-	if e.codexHome == "" {
+	if e.home == "" {
 		return errors.New("no Codex home; set CODEX_HOME")
 	}
-	cfgPath := filepath.Join(e.codexHome, "config.toml")
-	hooksPath := filepath.Join(e.codexHome, "hooks.json")
+	cfgPath := filepath.Join(e.home, "config.toml")
+	hooksPath := filepath.Join(e.home, "hooks.json")
 	cfgOld, err := readOptional(cfgPath)
 	if err != nil {
 		return err
@@ -234,7 +322,7 @@ func writeCodex(w io.Writer, e env) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", hooksPath, err)
 	}
-	if err := os.MkdirAll(e.codexHome, 0o700); err != nil {
+	if err := os.MkdirAll(e.home, 0o700); err != nil {
 		return err
 	}
 	if cres == configAdded || cres == configChanged {
@@ -273,11 +361,11 @@ func writeCodex(w io.Writer, e env) error {
 }
 
 func removeCodex(w io.Writer, e env) error {
-	if e.codexHome == "" {
+	if e.home == "" {
 		return errors.New("no Codex home; set CODEX_HOME")
 	}
-	cfgPath := filepath.Join(e.codexHome, "config.toml")
-	hooksPath := filepath.Join(e.codexHome, "hooks.json")
+	cfgPath := filepath.Join(e.home, "config.toml")
+	hooksPath := filepath.Join(e.home, "hooks.json")
 	cfgOld, err := readOptional(cfgPath)
 	if err != nil {
 		return err

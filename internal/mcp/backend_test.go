@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
@@ -297,7 +298,7 @@ func TestListenerOlder(t *testing.T) {
 
 func TestMainHello(t *testing.T) {
 	fl := listen(t, &fakeListener{tool: func(req wire.ToolRequest, _ string) string { return okReply(req, "ok") }})
-	env := map[string]string{EnvClaudeSession: wiretest.ClaudeSession}
+	env := map[string]string{harness.Claude.EnvSession: wiretest.ClaudeSession}
 	chain := []proc.ID{{PID: 5120, Start: 3}, {PID: 4400, Start: 2}}
 	for _, c := range []struct {
 		harness string

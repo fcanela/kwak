@@ -58,25 +58,17 @@ func SessionHex(sessionID string) (string, error) {
 	return strings.ReplaceAll(id, "-", ""), nil
 }
 
-// Candidates returns the 5 session localparts in clash order (spec 3.6, DV-1): Claude takes a
-// growing prefix of the hex, Codex a growing suffix. It returns nil for a bad owner, an unknown
-// harness or hex32 that is not 32 lowercase hex digits.
-func Candidates(owner string, h Harness, hex32 string) []string {
+// Candidates returns the 5 session localparts in clash order (spec 3.6, DV-1): a growing suffix
+// of the hex, whatever the harness. UUIDv4 and UUIDv7 ids both end in 62 random bits, while a
+// UUIDv7 starts with a timestamp. It returns nil for a bad owner or hex32 that is not 32
+// lowercase hex digits.
+func Candidates(owner, hex32 string) []string {
 	if !OwnerName.MatchString(owner) || len(hex32) != 32 || !isHex(hex32) {
 		return nil
 	}
 	out := make([]string, 0, 5)
 	for n := 16; n <= 32; n += 4 {
-		var part string
-		switch h {
-		case HarnessClaude:
-			part = hex32[:n]
-		case HarnessCodex:
-			part = hex32[32-n:]
-		default:
-			return nil
-		}
-		out = append(out, agentPrefix+owner+"."+part)
+		out = append(out, agentPrefix+owner+"."+hex32[32-n:])
 	}
 	return out
 }

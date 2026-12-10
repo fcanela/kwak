@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -276,7 +277,7 @@ func TestFixturesFollowNameRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := "@" + wire.Candidates(Owner, c.h, hex)[0] + ":" + ServerName; got != c.agent {
+		if got := "@" + wire.Candidates(Owner, hex)[0] + ":" + ServerName; got != c.agent {
 			t.Errorf("%s agent fixture %q, rules give %q", c.h, c.agent, got)
 		}
 	}
@@ -401,7 +402,7 @@ func TestIPCStdinGivesRequest(t *testing.T) {
 		if err := json.Unmarshal([]byte(c.CanonicalRequest()), &want); err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
-		got, eventName, err := wire.ParseHookStdin(want.Harness, want.Event, []byte(c.Stdin))
+		got, eventName, err := wire.ParseHookStdin(want.Harness, harness.Get(want.Harness).ToolPrefix, want.Event, []byte(c.Stdin))
 		if err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}

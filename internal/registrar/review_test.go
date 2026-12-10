@@ -59,29 +59,30 @@ func TestCommandReReadFailureReplies(t *testing.T) {
 func TestIdleJobSkipsAgentUsedDuringTheRun(t *testing.T) {
 	f, p := pairedFixture(t)
 	f.mustAgent(p.key, wire.HarnessClaude, wt.ClaudeSession, "")
-	b := f.mustAgent(p.key, wire.HarnessCodex, wt.CodexSession, "")
+	f.mustAgent(p.key, wire.HarnessCodex, wt.CodexSession, "")
 	f.clock.Advance(15 * 24 * time.Hour)
-	first := mx(claudeLP)
-	if codexLP < claudeLP {
+	// The job walks the agents in name order: the second one is used while the first leaves.
+	idle, used := codexLP, claudeLP
+	if used < idle {
 		t.Fatal("fixture order changed")
 	}
 	f.hs.mu.Lock()
 	f.hs.before["LeaveAs"] = func(user string) {
-		if user != first {
+		if user != mx(idle) {
 			return
 		}
 		f.hs.mu.Lock()
 		delete(f.hs.before, "LeaveAs")
 		f.hs.mu.Unlock()
-		f.callJSON("POST", wire.PathAgentsAlive, p.key, wire.AliveRequest{UserIDs: []string{b.UserID}, Touch: true}, nil)
+		f.callJSON("POST", wire.PathAgentsAlive, p.key, wire.AliveRequest{UserIDs: []string{mx(used)}, Touch: true}, nil)
 	}
 	f.hs.mu.Unlock()
 	f.s.runJobs(t.Context())
 	st := f.state()
-	if st.Agents[claudeLP].Closed == nil {
+	if st.Agents[idle].Closed == nil {
 		t.Fatal("the idle agent stayed open")
 	}
-	if r := st.Agents[codexLP]; r.Closed != nil {
+	if r := st.Agents[used]; r.Closed != nil {
 		t.Fatalf("an agent used during the run was closed as idle: %+v", r)
 	}
 }

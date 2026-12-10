@@ -111,7 +111,7 @@ func newFixture(t *testing.T) *fixture {
 		`{"enabledPlugins":{"kwak@kwak":true},"permissions":{"allow":["Bash(ls)","mcp__plugin_kwak_kwak__*"]}}`)
 
 	codex := filepath.Join(f.home, ".codex")
-	if code, _, errOut := runSetup(t, env{codexHome: codex, exe: exe, goos: "linux"}, "codex", "--write"); code != 0 {
+	if code, _, errOut := runSetup(t, env{home: codex, exe: exe, goos: "linux"}, "codex", "--write"); code != 0 {
 		t.Fatal(errOut)
 	}
 	f.trustAll(t, codex)
@@ -289,11 +289,11 @@ func TestDoctorProblems(t *testing.T) {
 		{"codex untrusted", func(t *testing.T, f *fixture) {
 			codex := filepath.Join(f.home, ".codex")
 			os.Remove(filepath.Join(codex, "config.toml"))
-			runSetup(t, env{codexHome: codex, exe: exe, goos: "linux"}, "codex", "--write")
+			runSetup(t, env{home: codex, exe: exe, goos: "linux"}, "codex", "--write")
 		}, 0, []string{"warn  codex: " + TextCodexUntrust + " (no hooks.state entry for SessionStart, UserPromptSubmit, PostToolUse, Stop, SubagentStop, SessionEnd)"}, nil},
 		{"codex hooks out of date", func(t *testing.T, f *fixture) {
 			codex := filepath.Join(f.home, ".codex")
-			runSetup(t, env{codexHome: codex, exe: "/old/kwak", goos: "linux"}, "codex", "--write")
+			runSetup(t, env{home: codex, exe: "/old/kwak", goos: "linux"}, "codex", "--write")
 		}, 0, []string{"differ from this kwak (SessionStart, UserPromptSubmit, PostToolUse, Stop, SubagentStop, SessionEnd)"}, []string{"no hooks.state entry"}},
 		{"responder on, no service", func(t *testing.T, f *fixture) {
 			f.responderOn(t, "")
@@ -363,7 +363,7 @@ func TestDoctorCanonicalCodexHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		real := filepath.Join(dir, "realcodex")
-		if code, _, errOut := runSetup(t, env{codexHome: real, exe: exe, goos: "linux"}, "codex", "--write"); code != 0 {
+		if code, _, errOut := runSetup(t, env{home: real, exe: exe, goos: "linux"}, "codex", "--write"); code != 0 {
 			t.Fatal(errOut)
 		}
 		f.trustAll(t, real)

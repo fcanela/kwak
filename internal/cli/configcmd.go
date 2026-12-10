@@ -11,19 +11,26 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/listener"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
-const configUsage = "usage: kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex] [path] | " +
-	"resume-per-hour <n> | check-outgoing <path|default|off> | check-incoming <path|default|off> | responder [on|off] | autostart [on|off]"
+func configUsage() string {
+	return "usage: kwak config resume [off|<triggers>] | resume-exe [--harness " + harnessNames() + "] [path] | " +
+		"resume-per-hour <n> | check-outgoing " + checkArgs + " | check-incoming " + checkArgs + " | responder [on|off] | autostart [on|off]"
+}
 
-// Config is kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex] [path] |
-// resume-per-hour <n> | check-outgoing <path|default|off> | check-incoming <path|default|off> |
-// responder [on|off] | autostart [on|off].
+const checkArgs = "<path|default [--harness <name>]|off>"
+
+func harnessNames() string { return strings.Join(harness.Names(), "|") }
+
+// Config is kwak config resume [off|<triggers>] | resume-exe [--harness <name>] [path] |
+// resume-per-hour <n> | check-outgoing <path|default [--harness <name>]|off> | check-incoming
+// <path|default [--harness <name>]|off> | responder [on|off] | autostart [on|off].
 func (c *CLI) Config(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, configUsage)
+		fmt.Fprintln(stderr, configUsage())
 		return 2
 	}
 	switch args[0] {
@@ -121,9 +128,19 @@ func (c *CLI) configResume(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "Background resume on this machine is now %s. The listener reads it before each batch of messages, "+
 		"so no restart is needed.\n", resumeText(on))
 	if len(on) > 0 {
-		fmt.Fprintln(stdout, "Only Claude Code sessions are resumed for now.")
-		if cfg.ResumeExe[wire.HarnessClaude] == "" {
-			fmt.Fprintln(stdout, "A resumed run needs the path of claude: run kwak config resume-exe in your own terminal.")
+		var titles []string
+		for _, h := range harness.All {
+			if h.Resume != nil {
+				titles = append(titles, h.Title)
+			}
+		}
+		if len(titles) < len(harness.All) {
+			fmt.Fprintf(stdout, "Only %s sessions are resumed for now.\n", strings.Join(titles, " and "))
+		}
+		for _, h := range harness.All {
+			if h.Resume != nil && cfg.ResumeExe[h.Name] == "" {
+				fmt.Fprintf(stdout, "A resumed run needs the path of %s: run %s in your own terminal.\n", h.BinaryName(), h.ResumeExeCommand())
+			}
 		}
 	}
 	return 0
@@ -139,14 +156,16 @@ func resumeText(on []string) string {
 func (c *CLI) configResumeExe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kwak config resume-exe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := fs.String("harness", string(wire.HarnessClaude), "claude or codex")
+	names := harnessNames()
+	name := fs.String("harness", string(harness.Default.Name), names)
 	if err := fs.Parse(args); err != nil || fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "usage: kwak config resume-exe [--harness claude|codex] [path]")
+		fmt.Fprintf(stderr, "usage: kwak config resume-exe [--harness %s] [path]\n", names)
 		return 2
 	}
-	h := wire.Harness(*harness)
-	if !wire.ValidHarness(h) {
-		return fail(stderr, "unknown harness %q", *harness)
+	h := wire.Harness(*name)
+	hs, ok := harness.Lookup(h)
+	if !ok {
+		return fail(stderr, "unknown harness %q", *name)
 	}
 	dir, err := c.env.ConfigDir()
 	if err != nil {
@@ -158,8 +177,8 @@ func (c *CLI) configResumeExe(args []string, stdout, stderr io.Writer) int {
 	}
 	p := fs.Arg(0)
 	if p == "" {
-		if p, err = c.env.LookPath(string(h)); err != nil {
-			return fail(stderr, "%s is not on your PATH (%v). Pass its path: kwak config resume-exe --harness %s <path>", h, err, h)
+		if p, err = c.env.LookPath(hs.BinaryName()); err != nil {
+			return fail(stderr, "%s is not on your PATH (%v). Pass its path: kwak config resume-exe --harness %s <path>", hs.BinaryName(), err, h)
 		}
 	}
 	if p, err = filepath.Abs(p); err != nil {
@@ -218,8 +237,17 @@ func (c *CLI) configResumePerHour(args []string, stdout, stderr io.Writer) int {
 // The path must be absolute: a check is a guard, so kwak never resolves it against a directory or
 // PATH. default writes kwak's default screener (decision 46) and records it.
 func (c *CLI) configCheck(which string, args []string, stdout, stderr io.Writer) int {
+	// default takes --harness: the harness whose model the screener asks, written into its script.
+	screen := harness.Default
+	if len(args) == 3 && args[0] == "default" && args[1] == "--harness" {
+		h, ok := harness.Lookup(wire.Harness(args[2]))
+		if !ok || h.Screen == nil {
+			return fail(stderr, "kwak has no default screener for %q. Use one of: %s", args[2], strings.Join(screeners(), ", "))
+		}
+		screen, args = h, args[:1]
+	}
 	if len(args) != 1 {
-		fmt.Fprintf(stderr, "usage: kwak config %s <path|default|off>\n", which)
+		fmt.Fprintf(stderr, "usage: kwak config %s %s\n", which, checkArgs)
 		return 2
 	}
 	dir, err := c.env.ConfigDir()
@@ -236,7 +264,7 @@ func (c *CLI) configCheck(which string, args []string, stdout, stderr io.Writer)
 		slot, what = &cfg.CheckIncoming, "incoming"
 	}
 	if p == "default" {
-		if p, err = writeScreener(dir, what, cfg.ResumeExe[wire.HarnessClaude], runtime.GOOS == "windows"); err != nil {
+		if p, err = writeScreener(dir, what, screen, cfg.ResumeExe[screen.Name], runtime.GOOS == "windows"); err != nil {
 			return fail(stderr, "%v", err)
 		}
 	} else if p != "off" {
@@ -275,6 +303,17 @@ func (c *CLI) configCheck(which string, args []string, stdout, stderr io.Writer)
 			"written with; delete it to have kwak write it again.\n", filepath.Join(filepath.Dir(p), what+".md"), wait)
 	}
 	return 0
+}
+
+// screeners lists the harnesses kwak can write a default screener for.
+func screeners() []string {
+	var out []string
+	for _, h := range harness.All {
+		if h.Screen != nil {
+			out = append(out, string(h.Name))
+		}
+	}
+	return out
 }
 
 const responderUsage = "usage: kwak config responder [on|off]"
@@ -319,8 +358,8 @@ func (c *CLI) configResponder(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "The responder on this machine is now on. The listener reads it before each batch of messages, "+
 		"so no restart is needed.\nIts folder is %s. Edit AGENTS.md there: where to look for answers, and what it may share.\n"+
 		"Each open question from another person's agent starts one unattended, billed run that can read your files.\n", folder)
-	if len(cfg.ResponderCommand) == 0 && cfg.ResumeExe[wire.HarnessClaude] == "" {
-		fmt.Fprintln(stdout, "A run needs the path of claude: run kwak config resume-exe in your own terminal, then kwak install.")
+	if h := harness.Get(cfg.Responders()); len(cfg.ResponderCommand) == 0 && cfg.ResumeExe[h.Name] == "" {
+		fmt.Fprintf(stdout, "A run needs the path of %s: run %s in your own terminal, then kwak install.\n", h.BinaryName(), h.ResumeExeCommand())
 	}
 	return 0
 }

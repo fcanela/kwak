@@ -57,10 +57,16 @@ type MachineConfig struct {
 	ResponderDir string `json:"responder_dir,omitempty"`
 	// ResponderPrompt replaces kwak's responder prompt when set.
 	ResponderPrompt string `json:"responder_prompt,omitempty"`
+	// ResponderHarness is the harness responder runs use (decision 50). Empty is Claude Code.
+	ResponderHarness Harness `json:"responder_harness,omitempty"`
+	// ResponderEnv sets that harness's folder variables for responder runs, such as
+	// {"CLAUDE_CONFIG_DIR": "/home/me/.claude-answers"}. A name that is not one of the harness's
+	// folder variables is ignored. Empty is the harness's default folders (decision 50).
+	ResponderEnv map[string]string `json:"responder_env,omitempty"`
 	// ResponderCommand is the argv of a run for a new question, and ResponderContinue the argv of
-	// a run for a follow-up in its thread. Both empty is kwak's command for Claude Code; only one
-	// set starts no run. Placeholders: {claude} (resume_exe's claude, read at start), {prompt},
-	// {session} (required) and {dir}.
+	// a run for a follow-up in its thread. Both empty is kwak's command for the responder harness;
+	// only one set starts no run. Placeholders: {exe} (resume_exe's path of the responder
+	// harness), {claude} (resume_exe's claude), {prompt}, {session} (required) and {dir}.
 	ResponderCommand  []string `json:"responder_command,omitempty"`
 	ResponderContinue []string `json:"responder_continue,omitempty"`
 	// ResponderOwnAgents lets the responder answer open questions of the owner's own agents, from
@@ -74,6 +80,14 @@ type MachineConfig struct {
 	// session sends a question while the listener is down (decision 46). Missing is on. Only kwak
 	// config autostart writes it.
 	ListenerAutostart *bool `json:"listener_autostart,omitempty"`
+}
+
+// Responders is the harness of responder runs: responder_harness, else Claude Code.
+func (c MachineConfig) Responders() Harness {
+	if c.ResponderHarness == "" {
+		return HarnessClaude
+	}
+	return c.ResponderHarness
 }
 
 // Autostart reports whether kwak mcp may start the listener's user service (listener_autostart).

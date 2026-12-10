@@ -8,21 +8,19 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strings"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
-// EnvClaudeSession is the variable Claude Code gives its MCP servers. It goes stale after
-// /clear, so it is only a cross-check (spec 5.7).
-const EnvClaudeSession = "CLAUDE_CODE_SESSION_ID"
-
 // MainFunc is the shape of a kwak subcommand.
 type MainFunc func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
-// NewMain returns `kwak mcp --harness <claude|codex>`. procs is read only on Windows, for the
+// NewMain returns `kwak mcp --harness <harness>`. procs is read only on Windows, for the
 // chain the client sends. start starts the listener at a send that finds it down (IPC.Start).
 func NewMain(procs proc.Reader, start func() error) MainFunc {
 	chain := proc.ClientChain(runtime.GOOS, procs)
@@ -35,13 +33,14 @@ func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv f
 	socket func() (string, error), chain func() []proc.ID, start func() error) int {
 	fs := flag.NewFlagSet("kwak mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := fs.String("harness", "", "claude or codex")
+	names := strings.Join(harness.Names(), "|")
+	name := fs.String("harness", "", names)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	h := wire.Harness(*harness)
-	if !wire.ValidHarness(h) || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: kwak mcp --harness <claude|codex>")
+	h, ok := harness.Lookup(wire.Harness(*name))
+	if !ok || fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "usage: kwak mcp --harness <%s>\n", names)
 		return 2
 	}
 	b := &IPC{
@@ -53,9 +52,9 @@ func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv f
 			return ipc.Dial(ctx, path, nil)
 		},
 		Hello: func() wire.MCPHello {
-			hello := wire.MCPHello{V: wire.ProtocolVersion, Kwak: wire.Version, Op: wire.OpMCPHello, Harness: h}
-			if h == wire.HarnessClaude {
-				hello.EnvSession = getenv(EnvClaudeSession)
+			hello := wire.MCPHello{V: wire.ProtocolVersion, Kwak: wire.Version, Op: wire.OpMCPHello, Harness: h.Name}
+			if h.EnvSession != "" {
+				hello.EnvSession = getenv(h.EnvSession)
 			}
 			if chain != nil {
 				hello.Chain = chain()

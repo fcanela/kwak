@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
@@ -90,7 +91,7 @@ func (l *Listener) serveConn(nc net.Conn) {
 			return
 		case wire.OpMCPHello:
 			var m wire.MCPHello
-			if wire.Decode(line, &m) != nil || !wire.ValidHarness(m.Harness) {
+			if wire.Decode(line, &m) != nil || !knownHarness(m.Harness) {
 				c.write(wire.Refuse(wire.IPCErrBadInput))
 				continue
 			}
@@ -317,11 +318,18 @@ func (l *Listener) inbox() wire.InboxResponse {
 		if n == 0 {
 			continue
 		}
-		cmd := "claude --resume " + s.SessionID
-		if s.Harness == wire.HarnessCodex {
-			cmd = "codex resume " + s.SessionID
+		cmd := ""
+		h := harness.Get(s.Harness)
+		if h.Reopen != nil {
+			cmd = h.Reopen(s.SessionID)
+			// The session lives in its folders: name them, as a shell takes them.
+			for i := len(h.FolderEnv) - 1; i >= 0; i-- {
+				if v := s.Env[h.FolderEnv[i]]; v != "" {
+					cmd = h.FolderEnv[i] + "=" + v + " " + cmd
+				}
+			}
 		}
-		if s.Cwd != "" {
+		if cmd != "" && s.Cwd != "" {
 			cmd += " (run it in " + s.Cwd + ")"
 		}
 		r.Sessions = append(r.Sessions, wire.InboxSession{
@@ -330,4 +338,10 @@ func (l *Listener) inbox() wire.InboxResponse {
 		})
 	}
 	return r
+}
+
+// knownHarness reports whether this kwak runs in harness h.
+func knownHarness(h wire.Harness) bool {
+	_, ok := harness.Lookup(h)
+	return ok
 }

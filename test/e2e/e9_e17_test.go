@@ -410,7 +410,7 @@ func e17(t *testing.T, w *World) (a1, a2 *FakeHarness) {
 	silent(a1, "A1 after its answer")
 
 	hx, _ := wire.SessionHex(a1.SessionID)
-	helperID := "@agent.alice." + hx[:16] + ".tests:" + Server
+	helperID := "@agent.alice." + hx[16:] + ".tests:" + Server
 	if res := a1.MustCall(t, wire.ToolHelper, map[string]any{"name": "tests"}); !strings.HasPrefix(res, "Created "+Short(helperID)+".") {
 		t.Fatalf("helper: %q", res)
 	}

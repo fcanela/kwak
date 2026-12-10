@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	claudeLP = "agent.fcanela.4f2a9c1e7b034d5a"
+	claudeLP = "agent.fcanela.8c0d1e2f3a4b5c6d"
 	codexLP  = "agent.fcanela.8261713321e78fea"
 )
 
@@ -81,7 +81,7 @@ func TestAgentCodexTakesTheLastHex(t *testing.T) {
 func TestAgentClashLadder(t *testing.T) {
 	f, p := pairedFixture(t)
 	hex, _ := wire.SessionHex(wt.ClaudeSession)
-	cands := wire.Candidates("fcanela", wire.HarnessClaude, hex)
+	cands := wire.Candidates("fcanela", hex)
 	f.hs.addHuman(mx(cands[0]))
 	f.hs.addHuman(mx(cands[1]))
 	a := f.mustAgent(p.key, wire.HarnessClaude, wt.ClaudeSession, "")
@@ -100,6 +100,27 @@ func TestAgentClashLadder(t *testing.T) {
 	f.reopen()
 	if b := f.mustAgent(p.key, wire.HarnessClaude, wt.ClaudeSession, ""); b.UserID != a.UserID {
 		t.Fatalf("after a restart: %s", b.UserID)
+	}
+}
+
+// The registrar takes any well-formed harness name and names every session from the end of
+// its id. The same id under two harness names is two sessions.
+func TestAgentAnyHarnessName(t *testing.T) {
+	f, p := pairedFixture(t)
+	const sid = "0193c4a0-1b2c-7d3e-9f40-a1b2c3d4e5f6"
+	a := f.mustAgent(p.key, "pi", sid, "")
+	if a.UserID != mx("agent.fcanela.9f40a1b2c3d4e5f6") || !a.New {
+		t.Fatalf("pi agent %+v", a)
+	}
+	b := f.mustAgent(p.key, wire.HarnessClaude, sid, "")
+	if b.UserID != mx("agent.fcanela.7d3e9f40a1b2c3d4e5f6") || !b.New {
+		t.Fatalf("claude agent with the same session id %+v", b)
+	}
+	if again := f.mustAgent(p.key, "pi", sid, ""); again.UserID != a.UserID || again.New {
+		t.Fatalf("pi agent again %+v", again)
+	}
+	if rec := f.state().Agents["agent.fcanela.9f40a1b2c3d4e5f6"]; rec.Harness != "pi" {
+		t.Fatalf("record %+v", rec)
 	}
 }
 
@@ -136,7 +157,7 @@ func TestAgentRequestIDReplay(t *testing.T) {
 	_, a, _ := f.agentReq(p.key, req)
 	logins := f.hs.callCount("Login @agent")
 	_, b, _ := f.agentReq(p.key, req)
-	if b != a || f.hs.callCount("Login @agent") != logins || f.hs.callCount("Register @agent.fcanela.4") != 1 {
+	if b != a || f.hs.callCount("Login @agent") != logins || f.hs.callCount("Register @agent.fcanela.8c0d") != 1 {
 		t.Fatalf("replay minted again: %+v vs %+v", a, b)
 	}
 	if live := f.hs.live(a.UserID); len(live) != 1 || live[0] != a.AccessToken {

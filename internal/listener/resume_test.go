@@ -2,12 +2,15 @@ package listener
 
 import (
 	"bufio"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
 	"github.com/fcanela/kwak/internal/wire/wiretest"
@@ -54,7 +57,7 @@ func TestResumeArgvAndLog(t *testing.T) {
 		t.Fatalf("%d runs after the debounce", e.runner.count())
 	}
 	r := e.runner.runs[0]
-	want := resumeArgv("/opt/bin/claude", sid1, resumeStrictMCP)
+	want := harness.ClaudeResumeArgv("/opt/bin/claude", sid1, resumePrompt, harness.ClaudeResumeStrictMCP)
 	if strings.Join(r.argv, "\x00") != strings.Join(want, "\x00") || r.dir != dir {
 		t.Fatalf("argv %q in %s", r.argv, r.dir)
 	}
@@ -105,7 +108,7 @@ func checkResumeArgv(t *testing.T, argv []string) {
 }
 
 // Both fences of 5.11: strict MCP with a kwak-only server, and the fallback that keeps the
-// plugin's MCP servers and relies on dontAsk alone (resumeStrictMCP false).
+// plugin's MCP servers and relies on dontAsk alone (ClaudeResumeStrictMCP false).
 func TestResumeArgvFences(t *testing.T) {
 	for strict, want := range map[bool][]string{
 		true: {"/opt/bin/claude", "-p", resumePrompt, "--resume", sid1, "--tools", "",
@@ -116,7 +119,7 @@ func TestResumeArgvFences(t *testing.T) {
 			"--allowedTools", "mcp__plugin_kwak_kwak__send,mcp__plugin_kwak_kwak__reply,mcp__plugin_kwak_kwak__thread",
 			"--permission-mode", "dontAsk"},
 	} {
-		argv := resumeArgv("/opt/bin/claude", sid1, strict)
+		argv := harness.ClaudeResumeArgv("/opt/bin/claude", sid1, resumePrompt, strict)
 		if strings.Join(argv, "\x00") != strings.Join(want, "\x00") {
 			t.Fatalf("strict %v: argv %q", strict, argv)
 		}
@@ -476,5 +479,83 @@ func TestResumePerHourDefault(t *testing.T) {
 	e = newEnv(t, perHourOpt(7))
 	if got := e.l.resumePerHour(); got != 7 {
 		t.Fatalf("limit %d", got)
+	}
+}
+
+// folderOpt makes the listener's folder check accept exactly the folders in ok.
+func folderOpt(ok ...string) opt {
+	return func(_ *env, c *Config) { c.CheckFolder = func(p string) bool { return slices.Contains(ok, p) } }
+}
+
+// claudeWithEnv starts a Claude session at harness pid p whose hooks report env, roots a thread
+// as its agent and ends it.
+func (e *env) claudeWithEnv(p int, sid, dir, root string, env map[string]string) {
+	e.t.Helper()
+	h := e.claudeTree(p)
+	e.child(h, p+10)
+	r := hookReq("claude", wire.EventSessionStart, sid, dir)
+	r.Source, r.Env = "startup", env
+	e.hook(p+10, r)
+	uid := e.waitAgent(sessionKey("claude", sid))
+	e.deliver(event(root, uid, e.clk.Now(), text("my question")))
+	e.hook(p+10, hookReq("claude", wire.EventSessionEnd, sid, dir))
+}
+
+// A background run gets the folders the session's hooks reported, and only the harness's folder
+// variables: a session started with CLAUDE_CONFIG_DIR runs there, one started without it runs
+// with the variable removed, so never in a folder the listener happens to have. kwak inbox names
+// the folder in its reopen command.
+func TestResumeRunsInTheSessionFolders(t *testing.T) {
+	work := "/home/u/.claude-work"
+	e := newEnv(t, folderOpt(work))
+	e.setResume(wire.ResumeReplies)
+	e.connect()
+	dir := t.TempDir()
+	e.claudeWithEnv(100, sid1, dir, "$root1", map[string]string{
+		"CLAUDE_CONFIG_DIR": work, "CODEX_HOME": "/home/u/.codex", "ANTHROPIC_API_KEY": "sk-secret"})
+	e.claudeWithEnv(200, sid2, dir, "$root2", nil)
+	e.l.mu.Lock()
+	stored := e.l.st.Sessions[sessionKey("claude", sid1)].Env
+	e.l.mu.Unlock()
+	if !maps.Equal(stored, map[string]string{"CLAUDE_CONFIG_DIR": work}) {
+		t.Fatalf("stored %v", stored)
+	}
+	e.deliver(event("$r1", bob, e.clk.Now(), inThread(text("answer one"), "$root1")))
+	e.deliver(event("$r2", bob, e.clk.Now(), inThread(text("answer two"), "$root2")))
+	reopen := map[string]string{}
+	for _, r := range e.l.inbox().Sessions {
+		reopen[r.SessionID] = r.Resume
+	}
+	if reopen[sid1] != "CLAUDE_CONFIG_DIR="+work+" claude --resume "+sid1+" (run it in "+dir+")" ||
+		reopen[sid2] != "claude --resume "+sid2+" (run it in "+dir+")" {
+		t.Fatalf("inbox reopen commands %q", reopen)
+	}
+	e.clk.Advance(resumeDelay)
+	e.l.deadlines()
+	if e.runner.count() != 2 {
+		t.Fatalf("%d runs", e.runner.count())
+	}
+	envs := map[string]map[string]string{}
+	for _, r := range e.runner.runs {
+		envs[r.argv[4]] = r.env
+	}
+	if !maps.Equal(envs[sid1], map[string]string{"CLAUDE_CONFIG_DIR": work}) ||
+		!maps.Equal(envs[sid2], map[string]string{"CLAUDE_CONFIG_DIR": ""}) {
+		t.Fatalf("run environments %v", envs)
+	}
+}
+
+// A reported folder that fails the folder check (another user's, writable by others, gone)
+// stops the run: it does not fall back to the default folder, where the session is not.
+func TestResumeSkipsAFolderThatFailsTheCheck(t *testing.T) {
+	e := newEnv(t, folderOpt())
+	e.setResume(wire.ResumeReplies)
+	e.connect()
+	e.claudeWithEnv(100, sid1, t.TempDir(), "$root", map[string]string{"CLAUDE_CONFIG_DIR": "/tmp/planted"})
+	e.deliver(event("$r1", bob, e.clk.Now(), inThread(text("answer"), "$root")))
+	e.clk.Advance(resumeDelay)
+	e.l.deadlines()
+	if e.runner.count() != 0 {
+		t.Fatalf("ran with a folder that failed the check: %v", e.runner.runs[0].env)
 	}
 }

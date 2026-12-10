@@ -119,32 +119,43 @@ func TestCompareVersions(t *testing.T) {
 
 func TestToolFromName(t *testing.T) {
 	cases := []struct {
-		h    Harness
-		name string
-		want string
-		ok   bool
+		prefix string
+		name   string
+		want   string
+		ok     bool
 	}{
-		{HarnessClaude, "mcp__plugin_kwak_kwak__helper", "helper", true},
-		{HarnessClaude, "mcp__plugin_kwak_kwak__send", "send", true},
-		{HarnessCodex, "mcp__kwak__thread", "thread", true},
-		{HarnessCodex, "mcp__plugin_kwak_kwak__helper", "", false},
-		{HarnessClaude, "mcp__kwak__helper", "", false},
-		{HarnessClaude, "mcp__plugin_kwak_kwak__rm", "", false},
-		{HarnessClaude, "Bash", "", false},
-		{HarnessClaude, "", "", false},
-		{"gemini", "mcp__kwak__send", "", false},
+		{"mcp__plugin_kwak_kwak__", "mcp__plugin_kwak_kwak__helper", "helper", true},
+		{"mcp__plugin_kwak_kwak__", "mcp__plugin_kwak_kwak__send", "send", true},
+		{"mcp__kwak__", "mcp__kwak__thread", "thread", true},
+		{"mcp__kwak__", "mcp__plugin_kwak_kwak__helper", "", false},
+		{"mcp__plugin_kwak_kwak__", "mcp__kwak__helper", "", false},
+		{"mcp__plugin_kwak_kwak__", "mcp__plugin_kwak_kwak__rm", "", false},
+		{"mcp__plugin_kwak_kwak__", "Bash", "", false},
+		{"mcp__plugin_kwak_kwak__", "", "", false},
+		{"", "send", "", false},
 	}
 	for _, c := range cases {
-		got, ok := ToolFromName(c.h, c.name)
+		got, ok := ToolFromName(c.prefix, c.name)
 		if got != c.want || ok != c.ok {
-			t.Errorf("ToolFromName(%q, %q) = %q, %v", c.h, c.name, got, ok)
+			t.Errorf("ToolFromName(%q, %q) = %q, %v", c.prefix, c.name, got, ok)
 		}
 	}
-	for _, h := range []Harness{HarnessClaude, HarnessCodex} {
-		for _, tool := range Tools {
-			if got, ok := ToolFromName(h, ToolPrefix(h)+tool); !ok || got != tool {
-				t.Errorf("%s %s does not round-trip", h, tool)
-			}
+	for _, tool := range Tools {
+		if got, ok := ToolFromName("mcp__x__", "mcp__x__"+tool); !ok || got != tool {
+			t.Errorf("%s does not round-trip", tool)
+		}
+	}
+}
+
+func TestValidHarness(t *testing.T) {
+	for _, h := range []Harness{HarnessClaude, HarnessCodex, "pi", "gemini-cli", "a", "x2"} {
+		if !ValidHarness(h) {
+			t.Errorf("ValidHarness(%q) = false", h)
+		}
+	}
+	for _, h := range []Harness{"", "Claude", "2x", "-x", "pi.dev", "pi:x", "pi|x", "pi x", "a234567890123456789012345"} {
+		if ValidHarness(h) {
+			t.Errorf("ValidHarness(%q) = true", h)
 		}
 	}
 }
@@ -153,7 +164,7 @@ func TestParseHookStdin(t *testing.T) {
 	stdin := `{"session_id":"4f2a9c1e-7b03-4d5a-8c0d-1e2f3a4b5c6d","hook_event_name":"PostToolUseFailure",
 		"cwd":"/w","tool_name":"Bash","tool_input":{"command":"false"},"error":"exit 1","v":9,"op":"x",
 		"kwak":"9.9.9","harness":"codex","event":"stop","chain":[{"pid":1,"start":2}]}`
-	r, name, err := ParseHookStdin(HarnessClaude, EventPostTool, []byte(stdin))
+	r, name, err := ParseHookStdin(HarnessClaude, "mcp__plugin_kwak_kwak__", EventPostTool, []byte(stdin))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,23 +177,27 @@ func TestParseHookStdin(t *testing.T) {
 	if b1, b2 := mustJSON(t, r), mustJSON(t, want); b1 != b2 {
 		t.Fatalf("got  %s\nwant %s", b1, b2)
 	}
-	r, _, err = ParseHookStdin(HarnessCodex, EventPostTool, []byte(`{"tool_name":"mcp__kwak__helper","tool_input":{"name":"tests"}}`))
+	r, _, err = ParseHookStdin(HarnessCodex, "mcp__kwak__", EventPostTool, []byte(`{"tool_name":"mcp__kwak__helper","tool_input":{"name":"tests"}}`))
 	if err != nil || string(r.ToolInput) != `{"name":"tests"}` {
 		t.Fatalf("kwak tool input dropped: %+v %v", r, err)
+	}
+	r, _, err = ParseHookStdin(HarnessCodex, "mcp__other__", EventPostTool, []byte(`{"tool_name":"mcp__kwak__helper","tool_input":{"name":"tests"}}`))
+	if err != nil || r.ToolInput != nil {
+		t.Fatalf("input of a tool with another prefix kept: %+v %v", r, err)
 	}
 	for _, c := range []struct {
 		h     Harness
 		event string
 		stdin string
 	}{
-		{"gemini", EventPrompt, `{}`},
+		{"Gemini", EventPrompt, `{}`},
 		{HarnessClaude, "PostToolUse", `{}`},
 		{HarnessClaude, EventPrompt, ``},
 		{HarnessClaude, EventPrompt, `{"session_id":`},
 		{HarnessClaude, EventPrompt, `[]`},
 		{HarnessClaude, EventPrompt, `"x"`},
 	} {
-		if _, _, err := ParseHookStdin(c.h, c.event, []byte(c.stdin)); err == nil {
+		if _, _, err := ParseHookStdin(c.h, "mcp__kwak__", c.event, []byte(c.stdin)); err == nil {
 			t.Errorf("ParseHookStdin(%q, %q, %q) accepted", c.h, c.event, c.stdin)
 		}
 	}
@@ -218,7 +233,7 @@ func TestParseHookStdinWrongTypes(t *testing.T) {
 		{"null stdin", `null`,
 			func(r HookRequest, _ string) bool { return r.SessionID == "" && r.Op == OpHook }},
 	} {
-		r, name, err := ParseHookStdin(HarnessClaude, EventStop, []byte(c.stdin))
+		r, name, err := ParseHookStdin(HarnessClaude, "mcp__plugin_kwak_kwak__", EventStop, []byte(c.stdin))
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue

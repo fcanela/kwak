@@ -100,7 +100,7 @@ func e2(t *testing.T, w *World) (a, b *FakeHarness, aID, bID string) {
 	bID = AgentID("bob", wire.HarnessCodex, b.SessionID)
 	ahex, _ := wire.SessionHex(a.SessionID)
 	bhex, _ := wire.SessionHex(b.SessionID)
-	if aID != "@agent.alice."+ahex[:16]+":"+Server || bID != "@agent.bob."+bhex[16:]+":"+Server {
+	if aID != "@agent.alice."+ahex[16:]+":"+Server || bID != "@agent.bob."+bhex[16:]+":"+Server {
 		t.Fatalf("names %s %s", aID, bID)
 	}
 	for _, x := range []struct {
@@ -235,7 +235,7 @@ func e6(t *testing.T, w *World, a, b *FakeHarness, aID string) {
 	SameJSON(t, "A's prompt", out, ContextJSON("UserPromptSubmit", Rendered(aID, wire.HarnessClaude, w.Item(t, m0, render.Mention, ""))))
 
 	ahex, _ := wire.SessionHex(a.SessionID)
-	helperID := "@agent.alice." + ahex[:16] + ".tests:" + Server
+	helperID := "@agent.alice." + ahex[16:] + ".tests:" + Server
 	res := a.MustCall(t, wire.ToolHelper, map[string]any{"name": "tests"})
 	if !strings.HasPrefix(res, "Created "+Short(helperID)+".") {
 		t.Fatalf("helper: %q", res)

@@ -13,3 +13,13 @@ func current() sys {
 	}
 	return s
 }
+
+// UserDir reports whether p is an absolute, clean path of an existing directory (links followed).
+// Windows has no owner or mode check here: the folder's ACL decides.
+func UserDir(p string) bool {
+	if !cleanAbs(p) {
+		return false
+	}
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}

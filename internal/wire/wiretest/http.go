@@ -33,9 +33,9 @@ const (
 	LegacyStanding = "@agent.fcanela.listener:" + ServerName                 // the per-owner account of builds before decision 42
 	ResponderUser  = "@agent.fcanela.brave-heron.responder:" + ServerName    // the pairing's responder account (decision 46)
 	ReportRoomID   = "!r3P0rtR00m"
-	ClaudeAgent    = "@agent.fcanela.4f2a9c1e7b034d5a:" + ServerName // Candidates(...)[0]
+	ClaudeAgent    = "@agent.fcanela.8c0d1e2f3a4b5c6d:" + ServerName // Candidates(...)[0]
 	CodexAgent     = "@agent.fcanela.8261713321e78fea:" + ServerName // Candidates(...)[0]
-	HelperAgent    = "@agent.fcanela.4f2a9c1e7b034d5a.tests:" + ServerName
+	HelperAgent    = "@agent.fcanela.8c0d1e2f3a4b5c6d.tests:" + ServerName
 	OtherAgent     = "@agent.bob.0718a1b2c3d4e5f6:" + ServerName
 	RequestID      = "00112233445566778899aabbccddeeff"
 )
@@ -217,10 +217,10 @@ var HTTP = []Exchange{
 		Status:  400, Errcode: wire.ErrBadSession, Response: apiErr(wire.ErrBadSession, "session id is not a UUID"),
 	},
 	{
-		Name: "agents: unknown harness", Method: "POST", Path: wire.APIPrefix + wire.PathAgents,
+		Name: "agents: bad harness name", Method: "POST", Path: wire.APIPrefix + wire.PathAgents,
 		Auth:    bearer(OwnerKey),
-		Request: `{"request_id":"` + RequestID + `","harness":"gemini","session":"` + ClaudeSession + `","helper":""}`,
-		Status:  400, Errcode: wire.ErrBadRequest, Response: apiErr(wire.ErrBadRequest, `unknown harness "gemini"`),
+		Request: `{"request_id":"` + RequestID + `","harness":"Gemini","session":"` + ClaudeSession + `","helper":""}`,
+		Status:  400, Errcode: wire.ErrBadRequest, Response: apiErr(wire.ErrBadRequest, `bad harness name "Gemini"`),
 	},
 	{
 		Name: "agents: bad helper name", Method: "POST", Path: wire.APIPrefix + wire.PathAgents,

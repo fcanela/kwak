@@ -79,6 +79,9 @@ type session struct {
 	CloseDue    *time.Time         `json:"close_due,omitempty"`
 	ResumeDue   *time.Time         `json:"resume_due,omitempty"`
 	Responder   bool               `json:"responder,omitempty"` // a responder run's record (decision 46)
+	// Env is the harness's folder variables the session runs with (harness FolderEnv): reported
+	// by its hooks, or responder_env for a responder record. A background run gets exactly these.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 type helper struct {

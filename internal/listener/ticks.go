@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -191,35 +192,15 @@ const resumePrompt = "kwak resumed this session in the background because other 
 	"when you do not know it. A message that only answers your own question needs no reply. " +
 	"Your user is not watching this run."
 
-// resumeStrictMCP picks the run's tool fence (spec 5.11). true: only a kwak MCP server, whose tools
-// are then named mcp__kwak__*. false is the fallback if a live run refuses those tools: the
-// plugin's servers stay and dontAsk alone denies every tool not allowed.
-const resumeStrictMCP = true
-
-// resumeMCPConfig is the only MCP server of a strict run: the same command as the plugin's.
-const resumeMCPConfig = `{"mcpServers":{"kwak":{"command":"kwak","args":["mcp","--harness","claude"]}}}`
-
-// resumeArgv is the Claude Code argv of 5.11: the prompt right after -p, then only flags. Each
-// variadic list (--tools, --allowedTools, --mcp-config) is followed by another flag.
-func resumeArgv(exe, sessionID string, strict bool) []string {
-	argv := []string{exe, "-p", resumePrompt, "--resume", sessionID, "--tools", ""}
-	if strict {
-		argv = append(argv, "--allowedTools", "mcp__kwak__send,mcp__kwak__reply,mcp__kwak__thread",
-			"--strict-mcp-config", "--mcp-config", resumeMCPConfig)
-	} else {
-		argv = append(argv, "--allowedTools", "mcp__plugin_kwak_kwak__send,mcp__plugin_kwak_kwak__reply,mcp__plugin_kwak_kwak__thread")
-	}
-	return append(argv, "--permission-mode", "dontAsk")
-}
-
 // resumeTriggerLocked starts the 30 s debounce when an item that this machine's triggers cover
 // lands for an ended session with no tools connection (decision 44): replies is a reply in a thread
 // this session rooted (ownThread, whatever Route ranked it) or YourThread; mentions is a mention
 // anywhere else. The triggers are the ones read last from config.json (readLive): before each
-// routed batch, when an incoming check ends, and by kwak status. Codex sessions are skipped (DV-14).
+// routed batch, when an incoming check ends, and by kwak status. Sessions of a harness kwak cannot
+// resume are skipped (Codex, DV-14).
 // A responder record runs for every message it gets while the responder is on (5.18).
 func (l *Listener) resumeTriggerLocked(s *session, r render.Reason, ownThread bool) {
-	if s.Ended == nil || s.Tools || s.Harness != wire.HarnessClaude || s.ResumeDue != nil {
+	if s.Ended == nil || s.Tools || !canRun(s) || s.ResumeDue != nil {
 		return
 	}
 	l.checkMu.Lock()
@@ -303,7 +284,7 @@ func (l *Listener) startResume(key string) {
 	if c := l.conf.Load(); c != nil {
 		max = c.ResumeMax
 	}
-	argv, limit, why := l.runPlan(s, live.Conf)
+	argv, env, limit, why := l.runPlan(s, live.Conf)
 	hex, err := wire.SessionHex(s.SessionID)
 	waiting, threads := waitingLocked(s)
 	retry := func() {
@@ -312,7 +293,7 @@ func (l *Listener) startResume(key string) {
 		l.mu.Unlock()
 	}
 	switch {
-	case s.Ended == nil || s.Tools || s.Harness != wire.HarnessClaude || s.waiting() == 0 || err != nil:
+	case s.Ended == nil || s.Tools || !canRun(s) || s.waiting() == 0 || err != nil:
 		l.mu.Unlock()
 		return
 	case s.Responder && !live.Responder:
@@ -393,7 +374,7 @@ func (l *Listener) startResume(key string) {
 		done()
 		return
 	}
-	wait, err := l.d.Runner.Start(ctx, cwd, argv, logf)
+	wait, err := l.d.Runner.Start(ctx, cwd, argv, env, logf)
 	if err != nil {
 		logf.Close()
 		done()
@@ -440,35 +421,53 @@ func (l *Listener) startResume(key string) {
 	})
 }
 
-// runPlan is the argv and the time limit of the next run of s, or why it cannot run. c is
-// config.json as read now; resume_exe is read at start and at reload, as before decision 46.
-func (l *Listener) runPlan(s *session, c *MachineConfig) (argv []string, limit time.Duration, why string) {
-	exe := ""
+// canRun reports whether kwak can run s in the background: a responder record always (its
+// command says how), a session only when its harness can be resumed (Codex cannot yet, DV-14).
+func canRun(s *session) bool {
+	return s.Responder || harness.Get(s.Harness).Resume != nil
+}
+
+// runPlan is the argv, the environment change and the time limit of the next run of s, or why it
+// cannot run. c is config.json as read now; resume_exe is read at start and at reload, as before
+// decision 46. The run gets the session's harness folders (5.11), each checked now.
+func (l *Listener) runPlan(s *session, c *MachineConfig) (argv []string, env map[string]string, limit time.Duration, why string) {
+	h := harness.Get(s.Harness)
+	for _, name := range h.FolderEnv {
+		if v := s.Env[name]; v != "" && !l.cfg.CheckFolder(v) {
+			return nil, nil, 0, name + " " + v + " is not a folder of this user that others cannot write"
+		}
+	}
+	env = h.RunEnv(s.Env)
+	var exes map[wire.Harness]string
 	if at := l.conf.Load(); at != nil {
-		exe = at.ResumeExe[wire.HarnessClaude]
+		exes = at.ResumeExe
 	}
 	if c == nil {
 		c = l.conf.Load()
 	}
 	if s.Responder {
-		argv, err := responderArgv(c, exe, s)
+		argv, err := responderArgv(c, exes, s)
 		if err != nil {
-			return nil, 0, err.Error()
+			return nil, nil, 0, err.Error()
 		}
 		t := ""
 		if c != nil {
 			t = c.ResponderTimeout
 		}
-		return argv, wire.RunTimeout(t), ""
+		return argv, env, wire.RunTimeout(t), ""
 	}
+	if h.Resume == nil {
+		return nil, nil, 0, "kwak cannot resume " + string(s.Harness) + " sessions"
+	}
+	exe := exes[s.Harness]
 	if exe == "" || !filepath.IsAbs(exe) {
-		return nil, 0, "no resume-exe"
+		return nil, nil, 0, "no resume-exe"
 	}
 	t := ""
 	if c != nil {
 		t = c.ResumeTimeout
 	}
-	return resumeArgv(exe, s.SessionID, resumeStrictMCP), wire.RunTimeout(t), ""
+	return h.Resume(exe, s.SessionID, resumePrompt), env, wire.RunTimeout(t), ""
 }
 
 // resumePerHour is the most background runs this machine starts in any 60 minutes (decision 38).

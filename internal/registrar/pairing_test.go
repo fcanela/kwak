@@ -163,7 +163,7 @@ func TestRepairConfirmationMovesRecordsAndRevokesOld(t *testing.T) {
 	f.say(mx("fcanela"), f.dm(mx("fcanela")), "pair "+pr.Code)
 	var cr wire.ClaimResponse
 	f.callJSON("POST", wire.PathPairClaim, pr.Claim, struct{}{}, &cr)
-	if st := f.state(); st.Pairings[old.id].Revoked != nil || st.Agents["agent.fcanela.4f2a9c1e7b034d5a"].Pairing != old.id {
+	if st := f.state(); st.Pairings[old.id].Revoked != nil || st.Agents["agent.fcanela.8c0d1e2f3a4b5c6d"].Pairing != old.id {
 		t.Fatal("records moved before the new key was confirmed")
 	}
 	tokensBefore := f.hs.live(open.UserID)
@@ -179,7 +179,7 @@ func TestRepairConfirmationMovesRecordsAndRevokesOld(t *testing.T) {
 			t.Errorf("%s stayed on pairing %s", lp, a.Pairing)
 		}
 	}
-	if a := st.Agents["agent.fcanela.4f2a9c1e7b034d5a"]; a.Closed != nil {
+	if a := st.Agents["agent.fcanela.8c0d1e2f3a4b5c6d"]; a.Closed != nil {
 		t.Error("a re-pair closed a live agent")
 	}
 	if got := f.hs.live(open.UserID); len(got) != 1 || got[0] != tokensBefore[0] || got[0] != open.AccessToken {

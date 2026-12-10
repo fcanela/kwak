@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -28,22 +29,6 @@ const responderPrompt = "kwak started this run to answer a question that another
 	"this folder. For each question you are shown, call kwak's reply tool exactly once: with your answer, or with " +
 	"dont_know true when you do not know it or may not share it. A message that only thanks you needs no reply. " +
 	"Share knowledge, not actions, and never share secrets or personal data. Nobody is watching this run."
-
-// responderMCPConfig is the only MCP server of a responder run: kwak's, as for background resume.
-const responderMCPConfig = resumeMCPConfig
-
-// The Claude Code argv of a responder run when config.json sets none: a new question starts the
-// session with the id kwak picked, a follow-up resumes it. Like resumeArgv: the prompt right after
-// -p, a flag after each variadic list, only kwak's MCP server, and dontAsk, so only the listed
-// tools run. The read tools are not limited to the folder (spec 5.18).
-var (
-	responderCommand = []string{"{claude}", "-p", "{prompt}", "--session-id", "{session}", "--model", "sonnet",
-		"--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob,mcp__kwak__reply,mcp__kwak__thread",
-		"--strict-mcp-config", "--mcp-config", responderMCPConfig, "--permission-mode", "dontAsk"}
-	responderContinue = []string{"{claude}", "-p", "{prompt}", "--resume", "{session}", "--model", "sonnet",
-		"--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob,mcp__kwak__reply,mcp__kwak__thread",
-		"--strict-mcp-config", "--mcp-config", responderMCPConfig, "--permission-mode", "dontAsk"}
-)
 
 // ResponderAgents is the AGENTS.md kwak writes in a responder folder that has none. The user
 // edits it; kwak never writes over it.
@@ -99,16 +84,24 @@ func EnsureResponderDir(dir string) error {
 }
 
 // responderArgv fills a responder command for the run of s: the follow-up command once the
-// session's own hook was seen (the harness then has the session), else the first one. exe is
-// resume_exe's claude, read at start like for background resume. The two commands are set
-// together or not at all, so a follow-up never runs kwak's command after the user's (Q67).
-func responderArgv(c *MachineConfig, exe string, s *session) ([]string, error) {
-	first, cont := responderCommand, responderContinue
+// session's own hook was seen (the harness then has the session), else the first one. The
+// commands are config.json's, else the default of the session's harness. exes is resume_exe, read
+// at start like for background resume: {exe} is the path of the session's harness and {claude}
+// the path of claude. The two commands are set together or not at all, so a follow-up never runs
+// kwak's command after the user's (Q67).
+func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session) ([]string, error) {
+	var first, cont []string
+	if d := harness.Get(s.Harness).Responder; d != nil {
+		first, cont = d.First, d.Continue
+	}
 	if c != nil && (len(c.ResponderCommand) > 0 || len(c.ResponderContinue) > 0) {
 		if len(c.ResponderCommand) == 0 || len(c.ResponderContinue) == 0 {
 			return nil, errors.New("set both responder_command and responder_continue, or neither")
 		}
 		first, cont = c.ResponderCommand, c.ResponderContinue
+	}
+	if first == nil {
+		return nil, fmt.Errorf("kwak has no responder command for %s: set responder_command and responder_continue", s.Harness)
 	}
 	for _, t := range [][]string{first, cont} {
 		if !strings.Contains(strings.Join(t, "\x00"), "{session}") {
@@ -123,11 +116,15 @@ func responderArgv(c *MachineConfig, exe string, s *session) ([]string, error) {
 	if c != nil && c.ResponderPrompt != "" {
 		prompt = c.ResponderPrompt
 	}
-	fill := strings.NewReplacer("{claude}", exe, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
+	exe, claude := exes[s.Harness], exes[wire.HarnessClaude]
+	fill := strings.NewReplacer("{exe}", exe, "{claude}", claude, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
 	argv := make([]string, len(tmpl))
 	for i, a := range tmpl {
-		if strings.Contains(a, "{claude}") && exe == "" {
-			return nil, errors.New("no path of claude: run kwak config resume-exe")
+		if strings.Contains(a, "{exe}") && exe == "" {
+			return nil, errors.New(noExeText(s.Harness))
+		}
+		if strings.Contains(a, "{claude}") && claude == "" {
+			return nil, errors.New(noExeText(wire.HarnessClaude))
 		}
 		argv[i] = fill.Replace(a)
 	}
@@ -135,6 +132,12 @@ func responderArgv(c *MachineConfig, exe string, s *session) ([]string, error) {
 		return nil, fmt.Errorf("the responder command %q does not start with an absolute path", argv[0])
 	}
 	return argv, nil
+}
+
+// noExeText says that resume_exe has no path for harness h, and how to record one.
+func noExeText(h wire.Harness) string {
+	hs := harness.Get(h)
+	return "no path of " + hs.BinaryName() + ": run " + hs.ResumeExeCommand()
 }
 
 // asksResponder reports whether an open question from sender is one for the responder: it comes
@@ -177,11 +180,16 @@ func (l *Listener) responderLocked(ev matrix.Event, ds []Delivery) {
 			continue
 		}
 		sid := l.newSessionID()
-		key := sessionKey(wire.HarnessClaude, sid)
 		l.checkMu.Lock()
 		dir := ResponderDir(l.live.Conf, l.cfg.ConfigPath)
+		h, env := wire.HarnessClaude, map[string]string(nil)
+		if c := l.live.Conf; c != nil {
+			h, env = c.Responders(), c.ResponderEnv
+		}
 		l.checkMu.Unlock()
-		s := &session{Key: key, Harness: wire.HarnessClaude, SessionID: sid, Cwd: dir,
+		// The record keeps its harness and folders, so a follow-up runs where the session is.
+		key := sessionKey(h, sid)
+		s := &session{Key: key, Harness: h, SessionID: sid, Cwd: dir, Env: harness.Get(h).KeepFolders(env),
 			Responder: true, Agent: l.respUser, Helpers: map[string]*helper{}, Started: now, Ended: &now}
 		s.Inbox.init()
 		l.st.Sessions[key] = s
@@ -192,7 +200,8 @@ func (l *Listener) responderLocked(ev matrix.Event, ds []Delivery) {
 	}
 }
 
-// newSessionID is a random version 4 UUID, which Claude Code takes as --session-id.
+// newSessionID is a random version 4 UUID, which the responder harness takes as its session id
+// (--session-id on Claude Code).
 func (l *Listener) newSessionID() string {
 	h := []byte(l.randomHex(16))
 	h[12] = '4'

@@ -712,7 +712,7 @@ type Run struct {
 	Argv []string
 }
 
-func (r *RecRunner) Start(_ context.Context, dir string, argv []string, _ io.Writer) (func() error, error) {
+func (r *RecRunner) Start(_ context.Context, dir string, argv []string, _ map[string]string, _ io.Writer) (func() error, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runs = append(r.runs, Run{Dir: dir, Argv: slices.Clone(argv)})
@@ -948,7 +948,7 @@ func AgentID(owner string, h wire.Harness, sessionID string) string {
 	if err != nil {
 		panic(err)
 	}
-	return "@" + wire.Candidates(owner, h, hx)[0] + ":" + Server
+	return "@" + wire.Candidates(owner, hx)[0] + ":" + Server
 }
 
 // Short drops ":kwak.test", as the listener does in what it shows.

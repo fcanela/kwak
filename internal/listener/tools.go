@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -142,17 +143,17 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 			}
 		}
 	}
-	if c.harness == wire.HarnessCodex && meta != "" {
+	if harness.Get(c.harness).MetaSession && meta != "" {
 		for _, s := range cands {
 			if s.SessionID == meta {
 				return s
 			}
 		}
-		key := sessionKey(wire.HarnessCodex, meta)
+		key := sessionKey(c.harness, meta)
 		if _, exists := l.st.Sessions[key]; !exists && c.hOK {
 			now := l.d.Clock.Now()
 			h := c.h
-			s := &session{Key: key, Harness: wire.HarnessCodex, SessionID: meta, HarnessProc: &h, Tools: true,
+			s := &session{Key: key, Harness: c.harness, SessionID: meta, HarnessProc: &h, Tools: true,
 				Helpers: map[string]*helper{}, Started: now, LastUse: now, Active: true}
 			s.Inbox.init()
 			l.st.Sessions[key] = s
@@ -176,7 +177,8 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 	return nil
 }
 
-// identity picks the helper a call acts as: as=..., or on Codex the helper bound to the thread id.
+// identity picks the helper a call acts as: as=..., or on a harness with _meta (Codex) the helper
+// bound to the thread id.
 func (l *Listener) identity(s *session, as, metaThread string) (string, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -186,7 +188,7 @@ func (l *Listener) identity(s *session, as, metaThread string) (string, string) 
 		}
 		return "", "you have no helper named " + as + "; create it with the helper tool"
 	}
-	if s.Harness == wire.HarnessCodex && metaThread != "" && metaThread != s.SessionID {
+	if harness.Get(s.Harness).MetaSession && metaThread != "" && metaThread != s.SessionID {
 		for n, h := range s.Helpers {
 			if h.Bound == metaThread && h.UserID != "" {
 				return n, ""
@@ -760,7 +762,7 @@ func (l *Listener) toolHelper(ctx context.Context, s *session, req wire.ToolRequ
 	if e != "" {
 		return fail(e)
 	}
-	if s.Harness == wire.HarnessCodex && req.MetaThread != "" && req.MetaThread != s.SessionID {
+	if harness.Get(s.Harness).MetaSession && req.MetaThread != "" && req.MetaThread != s.SessionID {
 		l.mu.Lock()
 		l.bindLocked(s, a.Name, req.MetaThread)
 		l.mu.Unlock()

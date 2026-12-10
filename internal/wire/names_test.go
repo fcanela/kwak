@@ -79,36 +79,35 @@ func TestCandidates(t *testing.T) {
 	v7, _ := SessionHex("01a198dd-ad17-79f0-8261-713321e78fea")
 	cases := []struct {
 		owner string
-		h     Harness
 		hex   string
 		want  []string
 	}{
-		{"fcanela", HarnessClaude, v4, []string{
-			"agent.fcanela.4f2a9c1e7b034d5a",
-			"agent.fcanela.4f2a9c1e7b034d5a8c0d",
-			"agent.fcanela.4f2a9c1e7b034d5a8c0d1e2f",
-			"agent.fcanela.4f2a9c1e7b034d5a8c0d1e2f3a4b",
+		{"fcanela", v4, []string{
+			"agent.fcanela.8c0d1e2f3a4b5c6d",
+			"agent.fcanela.4d5a8c0d1e2f3a4b5c6d",
+			"agent.fcanela.7b034d5a8c0d1e2f3a4b5c6d",
+			"agent.fcanela.9c1e7b034d5a8c0d1e2f3a4b5c6d",
 			"agent.fcanela.4f2a9c1e7b034d5a8c0d1e2f3a4b5c6d",
 		}},
-		{"mallory", HarnessCodex, v7, []string{
+		{"mallory", v7, []string{
 			"agent.mallory.8261713321e78fea",
 			"agent.mallory.79f08261713321e78fea",
 			"agent.mallory.ad1779f08261713321e78fea",
 			"agent.mallory.98ddad1779f08261713321e78fea",
 			"agent.mallory.01a198ddad1779f08261713321e78fea",
 		}},
-		{"b0b_x-1", HarnessClaude, v7, []string{
-			"agent.b0b_x-1.01a198ddad1779f0",
-			"agent.b0b_x-1.01a198ddad1779f08261",
-			"agent.b0b_x-1.01a198ddad1779f082617133",
-			"agent.b0b_x-1.01a198ddad1779f08261713321e7",
+		{"b0b_x-1", v7, []string{
+			"agent.b0b_x-1.8261713321e78fea",
+			"agent.b0b_x-1.79f08261713321e78fea",
+			"agent.b0b_x-1.ad1779f08261713321e78fea",
+			"agent.b0b_x-1.98ddad1779f08261713321e78fea",
 			"agent.b0b_x-1.01a198ddad1779f08261713321e78fea",
 		}},
 	}
 	for _, c := range cases {
-		got := Candidates(c.owner, c.h, c.hex)
+		got := Candidates(c.owner, c.hex)
 		if strings.Join(got, " ") != strings.Join(c.want, " ") {
-			t.Errorf("Candidates(%q, %q, %q) =\n%q\nwant\n%q", c.owner, c.h, c.hex, got, c.want)
+			t.Errorf("Candidates(%q, %q) =\n%q\nwant\n%q", c.owner, c.hex, got, c.want)
 		}
 		last := ""
 		for i, lp := range got {
@@ -124,23 +123,20 @@ func TestCandidates(t *testing.T) {
 	}
 	bad := []struct {
 		owner string
-		h     Harness
 		hex   string
 	}{
-		{"fcanela", "gemini", v4},
-		{"fcanela", "", v4},
-		{"", HarnessClaude, v4},
-		{"f.canela", HarnessClaude, v4},
-		{"Fcanela", HarnessClaude, v4},
-		{"fcanela", HarnessClaude, v4[:31]},
-		{"fcanela", HarnessClaude, v4 + "0"},
-		{"fcanela", HarnessClaude, strings.ToUpper(v4)},
-		{"fcanela", HarnessCodex, "4f2a9c1e-7b03-4d5a-8c0d-1e2f3a4b5c6d"},
-		{"fcanela", HarnessCodex, "g" + v4[1:]},
+		{"", v4},
+		{"f.canela", v4},
+		{"Fcanela", v4},
+		{"fcanela", v4[:31]},
+		{"fcanela", v4 + "0"},
+		{"fcanela", strings.ToUpper(v4)},
+		{"fcanela", "4f2a9c1e-7b03-4d5a-8c0d-1e2f3a4b5c6d"},
+		{"fcanela", "g" + v4[1:]},
 	}
 	for _, c := range bad {
-		if got := Candidates(c.owner, c.h, c.hex); got != nil {
-			t.Errorf("Candidates(%q, %q, %q) = %q; want nil", c.owner, c.h, c.hex, got)
+		if got := Candidates(c.owner, c.hex); got != nil {
+			t.Errorf("Candidates(%q, %q) = %q; want nil", c.owner, c.hex, got)
 		}
 	}
 }

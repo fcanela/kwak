@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -35,16 +36,10 @@ func intersects(a, b []proc.ID) bool {
 	return false
 }
 
-// probe is the part of a caller chain that may be a harness process (spec 5.7).
-func probe(chain []proc.ID, h wire.Harness) []proc.ID {
-	n := 2
-	if h == wire.HarnessCodex && runtime.GOOS == "windows" {
-		n = 3
-	}
-	if len(chain) < 2 {
-		return nil
-	}
-	return append([]proc.ID(nil), chain[1:min(len(chain), 1+n)]...)
+// probe is the part of a caller chain that may be a harness process (spec 5.7). start is for a
+// session's start.
+func probe(chain []proc.ID, h wire.Harness, start bool) []proc.ID {
+	return harness.Get(h).Probe(chain, runtime.GOOS, start)
 }
 
 func (l *Listener) newer(clientVersion string) bool {
@@ -63,10 +58,7 @@ func (l *Listener) budget(h wire.Harness) int {
 	if b := l.cfg.Budget[h]; b > 0 {
 		return b
 	}
-	if h == wire.HarnessCodex {
-		return render.BudgetCodex
-	}
-	return render.BudgetClaude
+	return harness.Get(h).Budget
 }
 
 // short drops ":<server_name>" from a local mxid, as deliveries and tool texts show it.
@@ -88,7 +80,7 @@ func (l *Listener) hookOp(req wire.HookRequest, chain []proc.ID, claimed bool) w
 	if req.Event == wire.EventSessionStart && req.Cwd == "" {
 		cwdOK = false
 	}
-	if err != nil || !cwdOK || !wire.ValidHarness(req.Harness) || !wire.ValidEvent(req.Event) {
+	if err != nil || !cwdOK || !knownHarness(req.Harness) || !wire.ValidEvent(req.Event) {
 		l.log.Info("hook refused: bad input", "event", req.Event)
 		return refuse(wire.IPCErrBadInput)
 	}
@@ -164,7 +156,7 @@ func (l *Listener) findLocked(key string, chain []proc.ID) *session {
 // inTree reports whether the caller's chain reaches the session's harness process, or one of its
 // candidates while none is recorded.
 func (l *Listener) inTree(s *session, chain []proc.ID) bool {
-	p := probe(chain, s.Harness)
+	p := probe(chain, s.Harness, false)
 	return s.HarnessProc != nil && containsID(p, *s.HarnessProc) || s.HarnessProc == nil && intersects(s.Candidates, p)
 }
 
@@ -203,10 +195,7 @@ func (l *Listener) touchLocked(s *session, now time.Time, hook bool) (ensure, pi
 // startLocked registers a session, or takes over a known one, as its SessionStart. drain delivers its
 // inbox now.
 func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []proc.ID, claimed bool, now time.Time, drain bool) (string, int, []string) {
-	cands := probe(chain, req.Harness)
-	if req.Harness == wire.HarnessClaude && len(cands) > 1 {
-		cands = cands[:1]
-	}
+	cands := probe(chain, req.Harness, true)
 	if len(cands) == 0 {
 		l.log.Info("session start without a caller chain", "session", key)
 		return "", 0, nil
@@ -222,6 +211,7 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 			s.HarnessProc, s.Tools = nil, false
 		}
 		s.Candidates, s.Claimed = cands, claimed
+		s.Env = harness.Get(req.Harness).KeepFolders(req.Env)
 		s.LastHook, s.LastUse, s.Active = now, now, true
 		l.attachLocked(s)
 		if req.Source == "compact" {
@@ -235,7 +225,8 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 		}
 	} else {
 		s = &session{Key: key, Harness: req.Harness, SessionID: id, Cwd: req.Cwd, Candidates: cands,
-			Claimed: claimed, Helpers: map[string]*helper{}, Started: now, LastHook: now, LastUse: now, Active: true}
+			Claimed: claimed, Helpers: map[string]*helper{}, Started: now, LastHook: now, LastUse: now, Active: true,
+			Env: harness.Get(req.Harness).KeepFolders(req.Env)}
 		s.Inbox.init()
 		if req.Source == "clear" || req.Source == "fork" {
 			for _, o := range l.st.Sessions {
@@ -315,7 +306,7 @@ func (l *Listener) deliveryHookLocked(req wire.HookRequest, key string, chain []
 		pings = append(pings, key)
 	}
 	if req.Event == wire.EventPostTool && req.AgentID != "" {
-		if t, ok := wire.ToolFromName(req.Harness, req.ToolName); ok && t == wire.ToolHelper {
+		if t, ok := harness.Get(req.Harness).Tool(req.ToolName); ok && t == wire.ToolHelper {
 			var in struct {
 				Name string `json:"name"`
 			}
@@ -335,7 +326,7 @@ func (l *Listener) deliveryHookLocked(req wire.HookRequest, key string, chain []
 		if req.StopHookActive {
 			return "", 0, ensures, pings
 		}
-		if s.Harness == wire.HarnessCodex {
+		if harness.Get(s.Harness).StopSpeaksAsUser {
 			return stopNotice(q.Items), len(q.Items), ensures, pings
 		}
 	}

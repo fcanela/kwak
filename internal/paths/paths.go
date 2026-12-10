@@ -183,3 +183,5 @@ func baseSys(goos string) sys {
 	s.userConfig, _ = os.UserConfigDir()
 	return s
 }
+
+func cleanAbs(p string) bool { return filepath.IsAbs(p) && filepath.Clean(p) == p }

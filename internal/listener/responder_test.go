@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,7 +90,7 @@ func TestResponderAnswersAnOpenQuestion(t *testing.T) {
 	r := e.runner.runs[0]
 	want := []string{"/opt/bin/claude", "-p", responderPrompt, "--session-id", s.SessionID, "--model", "sonnet",
 		"--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob,mcp__kwak__reply,mcp__kwak__thread",
-		"--strict-mcp-config", "--mcp-config", resumeMCPConfig, "--permission-mode", "dontAsk"}
+		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{"kwak":{"command":"kwak","args":["mcp","--harness","claude"]}}}`, "--permission-mode", "dontAsk"}
 	if !slices.Equal(r.argv, want) || r.dir != e.responderDir() {
 		t.Fatalf("argv %q in %s", r.argv, r.dir)
 	}
@@ -632,5 +633,54 @@ func TestNewSessionIDIsAVersion4UUID(t *testing.T) {
 	l := &Listener{d: Deps{Rand: bytes.NewReader(make([]byte, 16))}}
 	if id := l.newSessionID(); id != "00000000-0000-4000-8000-000000000000" {
 		t.Fatalf("id %s", id)
+	}
+}
+
+// responder_harness picks the harness of responder runs and responder_env its folders: the
+// record keeps both, so a follow-up runs in the same place. A name in responder_env that is not a
+// folder variable of that harness never reaches the run. A harness with no default command needs
+// responder_command, with {exe} for its resume_exe path.
+func TestResponderHarnessAndFolders(t *testing.T) {
+	answers := "/home/u/.codex-answers"
+	e := newEnv(t, folderOpt(answers))
+	e.editConf(func(c *MachineConfig) {
+		c.Responder = true
+		c.ResponderHarness = wire.HarnessCodex
+		c.ResponderEnv = map[string]string{"CODEX_HOME": answers, "PATH": "/evil/bin"}
+		c.ResumeExe[wire.HarnessCodex] = "/opt/bin/codex"
+		c.ResponderCommand = []string{"{exe}", "exec", "--session", "{session}", "{prompt}"}
+		c.ResponderContinue = []string{"{exe}", "exec", "resume", "{session}", "{prompt}"}
+	})
+	e.connect()
+	q := event("$q", bob, e.clk.Now(), text("where is the deploy guide?"))
+	e.room.events["$q"] = q
+	e.deliver(q)
+	recs := e.respRecords()
+	if len(recs) != 1 || recs[0].Harness != wire.HarnessCodex || recs[0].Key != sessionKey("codex", recs[0].SessionID) {
+		t.Fatalf("records %+v", recs)
+	}
+	e.runResponder(1)
+	r := e.runner.runs[0]
+	if want := []string{"/opt/bin/codex", "exec", "--session", recs[0].SessionID, responderPrompt}; !slices.Equal(r.argv, want) {
+		t.Fatalf("argv %q", r.argv)
+	}
+	if !maps.Equal(r.env, map[string]string{"CODEX_HOME": answers, "CODEX_SQLITE_HOME": ""}) {
+		t.Fatalf("run environment %v", r.env)
+	}
+}
+
+func TestResponderHarnessWithoutDefaultCommand(t *testing.T) {
+	e := responderEnv(t, func(c *MachineConfig) {
+		c.ResponderHarness = wire.HarnessCodex
+		c.ResumeExe[wire.HarnessCodex] = "/opt/bin/codex"
+	})
+	q := event("$q", bob, e.clk.Now(), text("where is the deploy guide?"))
+	e.room.events["$q"] = q
+	e.deliver(q)
+	e.clk.Advance(resumeDelay)
+	e.l.deadlines()
+	e.l.deadlines()
+	if e.runner.count() != 0 {
+		t.Fatalf("a run started with no command: %q", e.runner.runs[0].argv)
 	}
 }

@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -126,7 +129,7 @@ func commands(s sys) map[string]Main {
 	}
 	return map[string]Main{
 		"setup": func(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-			if len(args) > 0 && wire.ValidHarness(wire.Harness(args[0])) {
+			if len(args) > 0 && setup.Has(wire.Harness(args[0])) {
 				if s.Dev {
 					return setup.DevMain(args, stdin, stdout, stderr)
 				}
@@ -328,7 +331,24 @@ type execRunner struct {
 
 const runGrace = 5 * time.Second
 
-func (r execRunner) Start(ctx context.Context, dir string, argv []string, log io.Writer) (func() error, error) {
+// runEnv is base with each key of change set to its value, or removed when the value is "".
+func runEnv(base []string, change map[string]string) []string {
+	out := make([]string, 0, len(base)+len(change))
+	for _, kv := range base {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, ok := change[k]; !ok {
+			out = append(out, kv)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(change)) {
+		if v := change[k]; v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return out
+}
+
+func (r execRunner) Start(ctx context.Context, dir string, argv []string, env map[string]string, log io.Writer) (func() error, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("kwak: empty command")
 	}
@@ -338,6 +358,7 @@ func (r execRunner) Start(ctx context.Context, dir string, argv []string, log io
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
+	cmd.Env = runEnv(os.Environ(), env)
 	cmd.Stdout = log
 	cmd.Stderr = log
 	cmd.WaitDelay = grace

@@ -163,7 +163,8 @@ Claude Code run in its own folder (`~/.config/kwak/responder` on Linux), which f
 continues the same run. A question older than your question timeout (15 minutes by default), for
 example one sent while the laptop slept, starts no run. Each run is billed, and by default it can
 read any of your files, so read spec 5.18 first. To change the command, set `responder_command` and
-`responder_continue` together. `kwak config responder off` turns it off.
+`responder_continue` together. To run it with another harness or another folder of it, set
+`responder_harness` and `responder_env` (spec 5.2). `kwak config responder off` turns it off.
 
 ## Screen messages with a model
 

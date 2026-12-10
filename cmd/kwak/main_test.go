@@ -44,6 +44,10 @@ func TestMain(m *testing.M) {
 		wd, _ := os.Getwd()
 		fmt.Println(wd, os.Args[len(os.Args)-1])
 		os.Exit(0)
+	case "env":
+		drop, set := os.LookupEnv("KWAK_CMD_TEST_DROP")
+		fmt.Println(os.Getenv("KWAK_CMD_TEST_FOLDER"), drop, set)
+		os.Exit(0)
 	case "sleep":
 		fmt.Println("ready", os.Getpid())
 		time.Sleep(time.Minute)
@@ -479,7 +483,7 @@ func TestExecRunner(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(childEnv, "pwd")
 	var log bytes.Buffer
-	wait, err := execRunner{}.Start(context.Background(), dir, []string{exe, "hello"}, &log)
+	wait, err := execRunner{}.Start(context.Background(), dir, []string{exe, "hello"}, nil, &log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,8 +496,42 @@ func TestExecRunner(t *testing.T) {
 		t.Errorf("child said %q, want %q", got, dir+" hello")
 	}
 
-	if _, err := (execRunner{}).Start(context.Background(), dir, nil, &log); err == nil {
+	if _, err := (execRunner{}).Start(context.Background(), dir, nil, nil, &log); err == nil {
 		t.Error("empty argv started")
+	}
+}
+
+// A run gets the session's harness folders: one set, and one the listener has removed.
+func TestExecRunnerEnv(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(childEnv, "env")
+	t.Setenv("KWAK_CMD_TEST_DROP", "/listener/own")
+	var log bytes.Buffer
+	wait, err := execRunner{}.Start(context.Background(), t.TempDir(), []string{exe},
+		map[string]string{"KWAK_CMD_TEST_FOLDER": "/home/u/.work", "KWAK_CMD_TEST_DROP": ""}, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(log.String()); got != "/home/u/.work  false" {
+		t.Fatalf("child said %q", got)
+	}
+}
+
+func TestRunEnv(t *testing.T) {
+	base := []string{"HOME=/home/u", "CODEX_HOME=/listener", "PATH=/bin", "CODEX_SQLITE_HOME=/old"}
+	got := runEnv(base, map[string]string{"CODEX_HOME": "/home/u/.codex-work", "CODEX_SQLITE_HOME": ""})
+	want := []string{"HOME=/home/u", "PATH=/bin", "CODEX_HOME=/home/u/.codex-work"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("runEnv = %q, want %q", got, want)
+	}
+	if got := runEnv(base, nil); !slices.Equal(got, base) {
+		t.Fatalf("no change: %q", got)
 	}
 }
 
@@ -504,7 +542,7 @@ func TestExecRunnerCancelKills(t *testing.T) {
 	}
 	t.Setenv(childEnv, "sleep")
 	ctx, cancel := context.WithCancel(context.Background())
-	wait, err := execRunner{}.Start(ctx, t.TempDir(), []string{exe}, io.Discard)
+	wait, err := execRunner{}.Start(ctx, t.TempDir(), []string{exe}, nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

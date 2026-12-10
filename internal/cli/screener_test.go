@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fcanela/kwak/internal/check"
+	"github.com/fcanela/kwak/internal/harness"
 )
 
 // fakeClaude writes a claude double in a folder whose name needs quoting. It records its
@@ -42,7 +43,7 @@ func TestDefaultScreener(t *testing.T) {
 	}
 	exe, fake := fakeClaude(t)
 	cfg := t.TempDir()
-	script, err := writeScreener(cfg, "outgoing", exe, false)
+	script, err := writeScreener(cfg, "outgoing", harness.Claude, exe, false)
 	if err != nil || script != filepath.Join(cfg, ScreenerFolder, "check-outgoing") {
 		t.Fatalf("%q %v", script, err)
 	}
@@ -98,14 +99,14 @@ func TestDefaultScreener(t *testing.T) {
 	prompt := filepath.Join(cfg, ScreenerFolder, "outgoing.md")
 	os.WriteFile(prompt, []byte("my prompt"), 0o600)
 	edited := []byte("#!/bin/sh\necho OK\n")
-	other, _ := writeScreener(cfg, "incoming", exe, false)
+	other, _ := writeScreener(cfg, "incoming", harness.Claude, exe, false)
 	if err := os.WriteFile(other, edited, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeScreener(cfg, "outgoing", exe, false); err != nil {
+	if _, err := writeScreener(cfg, "outgoing", harness.Claude, exe, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeScreener(cfg, "incoming", "/other/claude", false); err != nil {
+	if _, err := writeScreener(cfg, "incoming", harness.Claude, "/other/claude", false); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(prompt); string(b) != "my prompt" {
@@ -132,7 +133,7 @@ func TestDefaultScreenerRefused(t *testing.T) {
 		{"claude", false, "not an absolute path"},
 		{"/opt/cl\naude", false, "not an absolute path"},
 	} {
-		if _, err := writeScreener(cfg, "outgoing", c.claude, c.windows); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := writeScreener(cfg, "outgoing", harness.Claude, c.claude, c.windows); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q windows %v: %v", c.claude, c.windows, err)
 		}
 	}
@@ -169,5 +170,32 @@ func TestConfigCheckDefault(t *testing.T) {
 	}
 	if code, _, errs := r.run(r.cli.Config, "", "check-outgoing", "default"); code != 1 || !strings.Contains(errs, "resume-exe") {
 		t.Errorf("no claude path: exit %d %s", code, errs)
+	}
+}
+
+// default --harness names the harness whose model the screener asks; one with no screener, or a
+// harness kwak does not know, is refused and nothing is written.
+func TestConfigCheckDefaultHarness(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the default screener is a shell script")
+	}
+	r := newRig(t)
+	r.paired()
+	code, _, errs := r.run(r.cli.Config, "", "check-incoming", "default", "--harness", "claude")
+	script := filepath.Join(r.cfgDir, ScreenerFolder, "check-incoming")
+	if b, _ := os.ReadFile(script); code != 0 || !strings.Contains(string(b), "'/opt/claude' -p") {
+		t.Fatalf("--harness claude: exit %d %s\n%s", code, errs, b)
+	}
+	for _, name := range []string{"codex", "vim"} {
+		code, _, errs := r.run(r.cli.Config, "", "check-outgoing", "default", "--harness", name)
+		if code != 1 || !strings.Contains(errs, "no default screener") || !strings.Contains(errs, "claude") {
+			t.Errorf("--harness %s: exit %d %s", name, code, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.cfgDir, ScreenerFolder, "check-outgoing")); !os.IsNotExist(err) {
+		t.Errorf("a refused screener was written: %v", err)
+	}
+	if code, _, errs := r.run(r.cli.Config, "", "check-outgoing", "default", "--harness"); code != 2 || !strings.Contains(errs, "usage") {
+		t.Errorf("--harness with no name: exit %d %s", code, errs)
 	}
 }

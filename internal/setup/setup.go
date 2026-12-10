@@ -55,20 +55,10 @@ var installers = map[wire.Harness]installer{
 			}
 			return codexSteps(e.exe, e.goos), nil
 		},
-		write:  devGuard(writeCodex),
-		remove: devGuard(removeCodex),
+		write:  writeCodex,
+		remove: removeCodex,
 		doctor: (*DoctorDeps).checkCodex,
 	},
-}
-
-// devGuard keeps a dev build out of the default Codex home (decision 40).
-func devGuard(f func(io.Writer, env) error) func(io.Writer, env) error {
-	return func(w io.Writer, e env) error {
-		if e.dev && !e.homeSet {
-			return errors.New(textDevCodexHome)
-		}
-		return f(w, e)
-	}
 }
 
 // Has reports whether `kwak setup` knows harness h.
@@ -138,8 +128,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return mainFor(false, args, stdout, stderr)
 }
 
-// DevMain is Main in a dev build (make dev): --write and --remove change Codex's config only
-// when CODEX_HOME is set, so a dev build never points the real ~/.codex at itself (decision 40).
+// DevMain is Main in a dev build (make dev): --write and --remove change a harness's config only
+// in a folder named with --home or the harness's folder variable, so a dev build never points the
+// real harness config at itself (decision 40).
 func DevMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return mainFor(true, args, stdout, stderr)
 }
@@ -182,9 +173,16 @@ func (e *env) resolveHome(h *harness.Harness) {
 	}
 }
 
-// textDevCodexHome is why a dev build refuses to write the default Codex home.
-const textDevCodexHome = "this is a dev build, so it changes Codex's config only in a folder you name with --home or " +
-	"CODEX_HOME (for example CODEX_HOME=$HOME/.codex-kwak-dev), never in ~/.codex, which your real kwak uses"
+// devHomeText is why a dev build refuses to write or remove the default config of harness h.
+func devHomeText(h *harness.Harness) string {
+	named := "--home"
+	if len(h.FolderEnv) > 0 {
+		v := h.FolderEnv[0]
+		named += " or " + v + " (for example " + v + "=$HOME/" + h.DefaultFolder + "-kwak-dev)"
+	}
+	return "this is a dev build, so it changes " + h.Title + "'s config only in a folder you name with " + named +
+		", never in ~/" + h.DefaultFolder + ", which your real kwak uses"
+}
 
 func usage() string {
 	var forms []string
@@ -246,6 +244,10 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		e.home, e.homeSet = filepath.Clean(*home), true
 	}
 	e.resolveHome(hs)
+	if mode != "" && e.dev && !e.homeSet {
+		fmt.Fprintf(stderr, "kwak setup %s: %s\n", h, devHomeText(hs))
+		return 1
+	}
 	var err error
 	switch mode {
 	case "":

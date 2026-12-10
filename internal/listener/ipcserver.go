@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
@@ -321,17 +323,7 @@ func (l *Listener) inbox() wire.InboxResponse {
 		if n == 0 {
 			continue
 		}
-		cmd := ""
-		h := l.harnessOf(s.Harness)
-		if h.Reopen != nil {
-			cmd = h.Reopen(s.SessionID)
-			// The session lives in its folders: name them, as a shell takes them.
-			for i := len(h.FolderEnv) - 1; i >= 0; i-- {
-				if v := s.Env[h.FolderEnv[i]]; v != "" {
-					cmd = h.FolderEnv[i] + "=" + v + " " + cmd
-				}
-			}
-		}
+		cmd := reopenCommand(l.harnessOf(s.Harness), s.SessionID, s.Env, runtime.GOOS)
 		if cmd != "" && s.Cwd != "" {
 			cmd += " (run it in " + s.Cwd + ")"
 		}
@@ -341,4 +333,26 @@ func (l *Listener) inbox() wire.InboxResponse {
 		})
 	}
 	return r
+}
+
+// reopenCommand is the command a person runs to open session id again, or "" when the harness has
+// none. The session lives in its folders, so their variables go first, in the form of the shell
+// of goos: VAR='dir' cmd for sh, $env:VAR='dir'; cmd for PowerShell.
+func reopenCommand(h *harness.Harness, id string, env map[string]string, goos string) string {
+	if h.Reopen == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, name := range h.FolderEnv {
+		v := env[name]
+		if v == "" {
+			continue
+		}
+		if goos == "windows" {
+			b.WriteString("$env:" + name + "='" + strings.ReplaceAll(v, "'", "''") + "'; ")
+		} else {
+			b.WriteString(name + "='" + strings.ReplaceAll(v, "'", `'\''`) + "' ")
+		}
+	}
+	return b.String() + h.Reopen(id)
 }

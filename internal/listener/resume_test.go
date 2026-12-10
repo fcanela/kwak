@@ -526,7 +526,7 @@ func TestResumeRunsInTheSessionFolders(t *testing.T) {
 	for _, r := range e.l.inbox().Sessions {
 		reopen[r.SessionID] = r.Resume
 	}
-	if reopen[sid1] != "CLAUDE_CONFIG_DIR="+work+" claude --resume "+sid1+" (run it in "+dir+")" ||
+	if reopen[sid1] != "CLAUDE_CONFIG_DIR='"+work+"' claude --resume "+sid1+" (run it in "+dir+")" ||
 		reopen[sid2] != "claude --resume "+sid2+" (run it in "+dir+")" {
 		t.Fatalf("inbox reopen commands %q", reopen)
 	}
@@ -557,5 +557,23 @@ func TestResumeSkipsAFolderThatFailsTheCheck(t *testing.T) {
 	e.l.deadlines()
 	if e.runner.count() != 0 {
 		t.Fatalf("ran with a folder that failed the check: %v", e.runner.runs[0].env)
+	}
+}
+
+// The reopen command names the session's folders in the form of the user's shell, quoted.
+func TestReopenCommand(t *testing.T) {
+	env := map[string]string{"CODEX_HOME": "/home/u/it's codex", "CODEX_SQLITE_HOME": "/home/u/db"}
+	if got := reopenCommand(harness.Codex, sid1, env, "linux"); got != `CODEX_HOME='/home/u/it'\''s codex' CODEX_SQLITE_HOME='/home/u/db' codex resume `+sid1 {
+		t.Errorf("sh: %s", got)
+	}
+	win := map[string]string{"CODEX_HOME": `C:\Users\u\it's codex`}
+	if got := reopenCommand(harness.Codex, sid1, win, "windows"); got != `$env:CODEX_HOME='C:\Users\u\it''s codex'; codex resume `+sid1 {
+		t.Errorf("PowerShell: %s", got)
+	}
+	if got := reopenCommand(harness.Claude, sid1, nil, "linux"); got != "claude --resume "+sid1 {
+		t.Errorf("no folders: %s", got)
+	}
+	if got := reopenCommand(harness.Unknown("x"), sid1, env, "linux"); got != "" {
+		t.Errorf("a harness with no reopen command: %s", got)
 	}
 }

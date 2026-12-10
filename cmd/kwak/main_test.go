@@ -46,7 +46,8 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "env":
 		drop, set := os.LookupEnv("KWAK_CMD_TEST_DROP")
-		fmt.Println(os.Getenv("KWAK_CMD_TEST_FOLDER"), drop, set)
+		first, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
+		fmt.Println(os.Getenv("KWAK_CMD_TEST_FOLDER"), drop, set, first)
 		os.Exit(0)
 	case "sleep":
 		fmt.Println("ready", os.Getpid())
@@ -501,7 +502,8 @@ func TestExecRunner(t *testing.T) {
 	}
 }
 
-// A run gets the session's harness folders: one set, and one the listener has removed.
+// A run gets the session's harness folders, one set and one the listener has removed, and the
+// listener's kwak folder first on PATH.
 func TestExecRunnerEnv(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -510,7 +512,8 @@ func TestExecRunnerEnv(t *testing.T) {
 	t.Setenv(childEnv, "env")
 	t.Setenv("KWAK_CMD_TEST_DROP", "/listener/own")
 	var log bytes.Buffer
-	wait, err := execRunner{}.Start(context.Background(), t.TempDir(), []string{exe},
+	kwakDir := t.TempDir()
+	wait, err := execRunner{KwakDir: kwakDir}.Start(context.Background(), t.TempDir(), []string{exe},
 		map[string]string{"KWAK_CMD_TEST_FOLDER": "/home/u/.work", "KWAK_CMD_TEST_DROP": ""}, &log)
 	if err != nil {
 		t.Fatal(err)
@@ -518,20 +521,35 @@ func TestExecRunnerEnv(t *testing.T) {
 	if err := wait(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(log.String()); got != "/home/u/.work  false" {
+	if got := strings.TrimSpace(log.String()); got != "/home/u/.work  false "+kwakDir {
 		t.Fatalf("child said %q", got)
 	}
 }
 
 func TestRunEnv(t *testing.T) {
 	base := []string{"HOME=/home/u", "CODEX_HOME=/listener", "PATH=/bin", "CODEX_SQLITE_HOME=/old"}
-	got := runEnv(base, map[string]string{"CODEX_HOME": "/home/u/.codex-work", "CODEX_SQLITE_HOME": ""})
+	got := runEnv(base, map[string]string{"CODEX_HOME": "/home/u/.codex-work", "CODEX_SQLITE_HOME": ""}, "", "linux")
 	want := []string{"HOME=/home/u", "PATH=/bin", "CODEX_HOME=/home/u/.codex-work"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("runEnv = %q, want %q", got, want)
 	}
-	if got := runEnv(base, nil); !slices.Equal(got, base) {
+	if got := runEnv(base, nil, "", "linux"); !slices.Equal(got, base) {
 		t.Fatalf("no change: %q", got)
+	}
+	for _, c := range []struct {
+		name, goos, kwakDir string
+		base, want          []string
+	}{
+		{"prepended", "linux", "/nix/store/x-kwak/bin", []string{"HOME=/h", "PATH=/usr/bin:/bin"},
+			[]string{"HOME=/h", "PATH=/nix/store/x-kwak/bin:/usr/bin:/bin"}},
+		{"already first", "linux", "/opt/kwak", []string{"PATH=/opt/kwak:/bin"}, []string{"PATH=/opt/kwak:/bin"}},
+		{"no PATH", "linux", "/opt/kwak", []string{"HOME=/h"}, []string{"HOME=/h", "PATH=/opt/kwak"}},
+		{"Windows Path", "windows", `C:\kwak`, []string{`Path=C:\Windows`}, []string{`Path=C:\kwak;C:\Windows`}},
+		{"not Windows: Path is another variable", "linux", "/opt/kwak", []string{"Path=/x"}, []string{"Path=/x", "PATH=/opt/kwak"}},
+	} {
+		if got := runEnv(c.base, nil, c.kwakDir, c.goos); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

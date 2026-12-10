@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -78,7 +79,7 @@ func realSys() sys {
 		HTTP:       func() matrix.Doer { return matrix.NewHTTPClient() },
 		IsTerminal: func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) },
 		Procs:      osproc.New,
-		Runner:     execRunner{},
+		Runner:     execRunner{KwakDir: runningDir()},
 		Clock:      wallClock{},
 		Exe:        service.Executable,
 		LogPath:    service.LogPath,
@@ -327,18 +328,51 @@ func (wallClock) After(d time.Duration) <-chan time.Time { return time.After(d) 
 // children: SIGTERM, then SIGKILL after Grace (5 s when zero). wait returns once they are gone.
 type execRunner struct {
 	Grace time.Duration
+	// KwakDir goes first on a run's PATH, so the run's hooks and MCP server start the same kwak as
+	// the listener whatever PATH the listener got: a user service can start before the desktop
+	// session adds the user's own folders, such as ~/.nix-profile/bin. "" leaves PATH as it is.
+	KwakDir string
+}
+
+// runningDir is the folder of this kwak binary, links resolved, or "" when it cannot be found.
+func runningDir() string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
 }
 
 const runGrace = 5 * time.Second
 
-// runEnv is base with each key of change set to its value, or removed when the value is "".
-func runEnv(base []string, change map[string]string) []string {
-	out := make([]string, 0, len(base)+len(change))
+// runEnv is base with each key of change set to its value, or removed when the value is "", and
+// kwakDir first on PATH (Path on Windows, where names ignore case) unless it already is.
+func runEnv(base []string, change map[string]string, kwakDir, goos string) []string {
+	isPath := func(k string) bool { return k == "PATH" || goos == "windows" && strings.EqualFold(k, "PATH") }
+	sep := ":"
+	if goos == "windows" {
+		sep = ";"
+	}
+	out := make([]string, 0, len(base)+len(change)+1)
+	hasPath := false
 	for _, kv := range base {
-		k, _, _ := strings.Cut(kv, "=")
-		if _, ok := change[k]; !ok {
-			out = append(out, kv)
+		k, v, _ := strings.Cut(kv, "=")
+		if _, ok := change[k]; ok {
+			continue
 		}
+		if isPath(k) && kwakDir != "" {
+			hasPath = true
+			if first, _, _ := strings.Cut(v, sep); first != kwakDir {
+				kv = k + "=" + kwakDir + sep + v
+			}
+		}
+		out = append(out, kv)
+	}
+	if kwakDir != "" && !hasPath {
+		out = append(out, "PATH="+kwakDir)
 	}
 	for _, k := range slices.Sorted(maps.Keys(change)) {
 		if v := change[k]; v != "" {
@@ -358,7 +392,7 @@ func (r execRunner) Start(ctx context.Context, dir string, argv []string, env ma
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = runEnv(os.Environ(), env)
+	cmd.Env = runEnv(os.Environ(), env, r.KwakDir, runtime.GOOS)
 	cmd.Stdout = log
 	cmd.Stderr = log
 	cmd.WaitDelay = grace

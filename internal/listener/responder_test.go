@@ -684,3 +684,28 @@ func TestResponderHarnessWithoutDefaultCommand(t *testing.T) {
 		t.Fatalf("a run started with no command: %q", e.runner.runs[0].argv)
 	}
 }
+
+// A first run that exited cleanly has created its harness session even when none of its hooks
+// reached kwak (kwak not on the run's PATH, say), so the follow-up continues it: starting it again
+// with the same session id fails ("Session ID ... is already in use").
+func TestResponderFollowUpAfterARunWithNoHooks(t *testing.T) {
+	e := responderEnv(t)
+	q := event("$q", bob, e.clk.Now(), text("where is the deploy guide?"))
+	e.room.events["$q"] = q
+	e.deliver(q)
+	s := e.respRecords()[0]
+	e.runResponder(1)
+	if a := e.runner.runs[0].argv; a[3] != "--session-id" {
+		t.Fatalf("first argv %q", a)
+	}
+	e.endRun(0)
+	e.deliver(event("$f1", bob, e.clk.Now(), inThread(text("are you there?"), "$q")))
+	e.clk.Advance(resumeDelay)
+	e.l.deadlines()
+	if e.runner.count() != 2 {
+		t.Fatalf("%d runs after the follow-up", e.runner.count())
+	}
+	if a := e.runner.runs[1].argv; a[3] != "--resume" || a[4] != s.SessionID {
+		t.Fatalf("follow-up argv %q", a)
+	}
+}

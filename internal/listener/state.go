@@ -82,6 +82,9 @@ type session struct {
 	// Env is the harness's folder variables the session runs with (harness FolderEnv): reported
 	// by its hooks, or responder_env for a responder record. A background run gets exactly these.
 	Env map[string]string `json:"env,omitempty"`
+	// RunClean: a background run of the session exited cleanly, so its harness has the session
+	// even when none of the run's hooks reached kwak. A responder follow-up then continues it.
+	RunClean bool `json:"run_clean,omitempty"`
 }
 
 type helper struct {

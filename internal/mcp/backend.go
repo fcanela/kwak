@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -176,6 +177,25 @@ func (b *IPC) startLocked(ctx context.Context) string {
 	}
 }
 
+// olderListener reports whether a listener that refused the hello of harness h with bad_input is
+// taken for an older one. A 0.1.0 listener refuses the hello of a harness it does not know that
+// way. The refusal does not say why, so this is a guess: it holds when this kwak knows the harness
+// and the listener does not report a version that is this kwak's or newer. version is the "kwak"
+// field of the refusal, the listener's own version. No listener sends it in a refusal today
+// (wire.Refuse leaves Ack.Kwak unset), so it is always empty; the check is for a later listener
+// that sets it. `kwak mcp` refuses a harness it does not know at its start, so there the lookup always
+// finds it.
+func olderListener(h wire.Harness, version string) bool {
+	if _, known := harness.Lookup(h); !known {
+		return false
+	}
+	if version == "" {
+		return true
+	}
+	cmp, err := wire.CompareVersions(version, wire.Version)
+	return err == nil && cmp < 0
+}
+
 // connect dials and says hello. It holds b.mu.
 func (b *IPC) connect(ctx context.Context) string {
 	dctx, cancel := context.WithTimeout(ctx, DialTimeout)
@@ -188,7 +208,8 @@ func (b *IPC) connect(ctx context.Context) string {
 	c.SetDeadline(time.Now().Add(HelloTimeout))
 	lr := ipc.NewLineReader(c)
 	var ack wire.Ack
-	err = ipc.WriteLine(c, b.Hello())
+	hello := b.Hello()
+	err = ipc.WriteLine(c, hello)
 	if err == nil {
 		var line []byte
 		if line, err = lr.Next(); err == nil {
@@ -202,6 +223,9 @@ func (b *IPC) connect(ctx context.Context) string {
 	}
 	if !ack.OK {
 		c.Close()
+		if ack.Err == wire.IPCErrBadInput && olderListener(hello.Harness, ack.Kwak) {
+			return TextListenerOlder
+		}
 		return errText(ack.Err)
 	}
 	if ack.Kwak != "" {

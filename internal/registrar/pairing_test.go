@@ -281,7 +281,7 @@ func TestNewIPPostsOneNotice(t *testing.T) {
 
 func TestClientIPIsLastForwardedFor(t *testing.T) {
 	f := newFixture(t)
-	r := newReq("POST", wire.APIPrefix+wire.PathPair, `{"machine":"m","os":"linux","version":"0.1.0"}`)
+	r := newReq("POST", wire.APIPrefix+wire.PathPair, `{"machine":"m","os":"linux","version":"0.2.0"}`)
 	r.Header.Add("X-Forwarded-For", "203.0.113.9, 198.51.100.1")
 	if ip := clientIP(r); ip != "198.51.100.1" {
 		t.Errorf("ip %q", ip)

@@ -31,7 +31,7 @@ func TestServeEdgeCases(t *testing.T) {
 	if got := readRaw(t, r); !strings.Contains(got, `"err":"bad_input"`) {
 		t.Fatalf("undecodable tool: %s", got)
 	}
-	writeRaw(t, conn, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"gemini","env_session":"","chain":null}`)
+	writeRaw(t, conn, `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"gemini","env_session":"","chain":null}`)
 	if got := readRaw(t, r); got != `{"v":1,"ok":false,"err":"bad_input"}` {
 		t.Fatalf("unknown harness: %s", got)
 	}
@@ -49,7 +49,7 @@ func TestNewerMCPClientGetsOlderListenerText(t *testing.T) {
 	e.claudeLive()
 	e.pid.Store(int64(claudeMCP.PID))
 	c := &client{pid: claudeMCP.PID, pidOK: true}
-	e.l.hello(c, wire.MCPHello{V: 1, Kwak: "0.2.0", Op: wire.OpMCPHello, Harness: "claude"})
+	e.l.hello(c, wire.MCPHello{V: 1, Kwak: "0.3.0", Op: wire.OpMCPHello, Harness: "claude"})
 	if r := e.tool(c, "status", `{}`); r.Text != textOlder || !r.IsError {
 		t.Fatalf("%+v", r)
 	}

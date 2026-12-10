@@ -122,7 +122,7 @@ func TestUnpairForceBrokenConfigKeyringItem(t *testing.T) {
 // kwak status names a dev build's folders, and marks a test pairing (decision 40).
 func TestStatusDevAndTest(t *testing.T) {
 	r := newRigOn(t, secretstest.Mem(), true)
-	r.ln.replies[wire.OpStatus] = []string{`{"v":1,"ok":true,"kwak":"0.1.0","state":"syncing","caller_checks":"peer",` +
+	r.ln.replies[wire.OpStatus] = []string{`{"v":1,"ok":true,"kwak":"0.2.0","state":"syncing","caller_checks":"peer",` +
 		`"owner":"fcanela","machine":"laptop","pairing_id":"5e5e5e5e","server":"https://kwak.test","test":true,` +
 		`"resume_runs":0,"resume_active":0,"sessions":[]}`}
 	code, out, errs := r.run(r.cli.Status, "")
@@ -140,7 +140,7 @@ func TestStatusDevAndTest(t *testing.T) {
 
 	// A release build prints no dev line.
 	r = newRig(t)
-	r.ln.replies[wire.OpStatus] = []string{`{"v":1,"ok":true,"kwak":"0.1.0","state":"syncing","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`}
+	r.ln.replies[wire.OpStatus] = []string{`{"v":1,"ok":true,"kwak":"0.2.0","state":"syncing","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`}
 	if _, out, _ := r.run(r.cli.Status, ""); strings.Contains(out, "Dev build") {
 		t.Errorf("release status:\n%s", out)
 	}

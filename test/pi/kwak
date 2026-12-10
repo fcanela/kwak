@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A stand-in for `kwak hook pi <event>`, for manual check M26. It logs the call and answers
+# KWAK_<event>. STUB_HANG=<event>: ignore SIGTERM and hang at that event. STUB_FAIL=<event>: answer
+# and then exit 1 at that event. STUB_FLOOD=<event>: a well-formed answer of 5 MB at that event.
+if [ "${STUB_HANG:-}" = "$3" ]; then trap '' TERM; sleep 25; exit 0; fi
+in=$(cat)
+if [ "${STUB_FLOOD:-}" = "$3" ]; then
+  printf '{"hookSpecificOutput":{"additionalContext":"'
+  head -c 5000000 /dev/zero | tr '\0' x
+  printf '"}}\n'
+  exit 0
+fi
+echo "{\"src\":\"hook\",\"event\":\"$3\",\"parent\":$PPID,\"folder\":\"${PI_CODING_AGENT_DIR:-}\",\"stdin\":$in}" >> "$PROBE_LOG"
+case "$3" in
+session-end) ;;
+*) printf '{"hookSpecificOutput":{"hookEventName":"X","additionalContext":"KWAK_%s"}}\n' "$3" ;;
+esac
+if [ "${STUB_FAIL:-}" = "$3" ]; then exit 1; fi

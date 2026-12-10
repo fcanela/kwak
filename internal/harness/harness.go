@@ -80,7 +80,7 @@ type Commands struct {
 }
 
 // All lists every harness this kwak supports.
-var All = []*Harness{Claude, Codex}
+var All = []*Harness{Claude, Codex, Pi}
 
 // Default is the harness kwak commands take when none is named: kwak config resume-exe, the
 // responder (responder_harness) and the default screener.

@@ -284,7 +284,7 @@ func TestSessionStartWaitsForASlowListener(t *testing.T) {
 	}
 	l := serve(t, func(string) string {
 		time.Sleep(ExchangeTimeout + time.Second)
-		return `{"v":1,"ok":true,"kwak":"0.1.0","text":"late but shown"}`
+		return `{"v":1,"ok":true,"kwak":"0.2.0","text":"late but shown"}`
 	})
 	var out bytes.Buffer
 	code := mainWith([]string{"claude", "session-start"}, strings.NewReader(`{"session_id":"s","cwd":"/tmp","source":"resume"}`),

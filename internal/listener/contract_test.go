@@ -263,8 +263,8 @@ func TestIPCGoldenTable(t *testing.T) {
 			conn := e.serve(t)
 			r := bufio.NewReader(conn)
 			if hello != "" {
-				writeRaw(t, conn, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"`+string(hello)+`","env_session":"","chain":null}`)
-				if got := readRaw(t, r); got != `{"v":1,"ok":true,"kwak":"0.1.0"}` {
+				writeRaw(t, conn, `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"`+string(hello)+`","env_session":"","chain":null}`)
+				if got := readRaw(t, r); got != `{"v":1,"ok":true,"kwak":"0.2.0"}` {
 					t.Fatalf("hello: %s", got)
 				}
 			}

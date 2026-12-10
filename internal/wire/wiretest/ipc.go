@@ -76,14 +76,14 @@ const (
 )
 
 func hookReq(h wire.Harness, event, session, agentID, agentType, source, cwd string, stopActive bool, toolName, toolInput, chain string) string {
-	return `{"v":1,"kwak":"0.1.0","op":"hook","harness":` + js(string(h)) + `,"event":` + js(event) +
+	return `{"v":1,"kwak":"0.2.0","op":"hook","harness":` + js(string(h)) + `,"event":` + js(event) +
 		`,"session_id":` + js(session) + `,"agent_id":` + js(agentID) + `,"agent_type":` + js(agentType) +
 		`,"source":` + js(source) + `,"cwd":` + js(cwd) + `,"stop_hook_active":` + fmt.Sprint(stopActive) +
 		`,"tool_name":` + js(toolName) + `,"tool_input":` + toolInput + `,"chain":` + chain + `}`
 }
 
 func hookReply(text string, more int) string {
-	return `{"v":1,"ok":true,"kwak":"0.1.0","text":` + js(text) + `,"more":` + fmt.Sprint(more) + `}`
+	return `{"v":1,"ok":true,"kwak":"0.2.0","text":` + js(text) + `,"more":` + fmt.Sprint(more) + `}`
 }
 
 func toolReply(id int, text string, isError bool) string {
@@ -94,7 +94,7 @@ const (
 	claudeTranscript = `"/home/u/.claude/projects/-home-u-src-app/4f2a9c1e-7b03-4d5a-8c0d-1e2f3a4b5c6d.jsonl"`
 	codexTranscript  = `"/home/u/.codex/sessions/2026/11/02/rollout-2026-11-02T09-00-00-01a198dd-ad17-79f0-8261-713321e78fea.jsonl"`
 	windowsChain     = `[{"pid":5120,"start":134064936000000000},{"pid":4400,"start":134064935990000000},{"pid":3010,"start":134064900000000000}]`
-	emptyHook        = `{"v":1,"ok":true,"kwak":"0.1.0","text":"","more":0}`
+	emptyHook        = `{"v":1,"ok":true,"kwak":"0.2.0","text":"","more":0}`
 )
 
 // IPC is the golden table of spec 5.6.
@@ -258,10 +258,10 @@ var IPC = []IPCCase{
 	// Hook refusals and version rules
 	{
 		Name: "hook from a newer kwak with an unknown field: the older listener answers empty",
-		Request: `{"v":1,"kwak":"0.2.0","op":"hook","harness":"claude","event":"prompt","session_id":"` + ClaudeSession + `",` +
+		Request: `{"v":1,"kwak":"0.3.0","op":"hook","harness":"claude","event":"prompt","session_id":"` + ClaudeSession + `",` +
 			`"agent_id":"","agent_type":"","source":"","cwd":"` + ClaudeCwd + `","stop_hook_active":false,"tool_name":"",` +
 			`"tool_input":null,"chain":null,"prompt_id":"p-1"}`,
-		Canonical: `{"v":1,"kwak":"0.2.0","op":"hook","harness":"claude","event":"prompt","session_id":"` + ClaudeSession + `",` +
+		Canonical: `{"v":1,"kwak":"0.3.0","op":"hook","harness":"claude","event":"prompt","session_id":"` + ClaudeSession + `",` +
 			`"agent_id":"","agent_type":"","source":"","cwd":"` + ClaudeCwd + `","stop_hook_active":false,"tool_name":"",` +
 			`"tool_input":null,"chain":null}`,
 		Reply: emptyHook,
@@ -269,17 +269,17 @@ var IPC = []IPCCase{
 	{
 		Name:    "hook with a session id that is not a UUID",
 		Request: hookReq(wire.HarnessClaude, wire.EventPrompt, "../../etc/passwd", "", "", "", ClaudeCwd, false, "", "null", "null"),
-		Reply:   `{"v":1,"ok":false,"err":"bad_input","kwak":"0.1.0","text":"","more":0}`,
+		Reply:   `{"v":1,"ok":false,"err":"bad_input","kwak":"0.2.0","text":"","more":0}`,
 	},
 	{
 		Name:    "hook with a relative cwd",
 		Request: hookReq(wire.HarnessClaude, wire.EventPrompt, ClaudeSession, "", "", "", "src/app", false, "", "null", "null"),
-		Reply:   `{"v":1,"ok":false,"err":"bad_input","kwak":"0.1.0","text":"","more":0}`,
+		Reply:   `{"v":1,"ok":false,"err":"bad_input","kwak":"0.2.0","text":"","more":0}`,
 	},
 	{
 		Name:    "hook while unpaired",
 		Request: hookReq(wire.HarnessClaude, wire.EventPrompt, ClaudeSession, "", "", "", ClaudeCwd, false, "", "null", "null"),
-		Reply:   `{"v":1,"ok":false,"err":"unpaired","kwak":"0.1.0","text":"","more":0}`,
+		Reply:   `{"v":1,"ok":false,"err":"unpaired","kwak":"0.2.0","text":"","more":0}`,
 	},
 	{
 		Name: "hook with protocol v2",
@@ -293,24 +293,24 @@ var IPC = []IPCCase{
 	// MCP server
 	{
 		Name:    "claude mcp_hello",
-		Request: `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"claude","env_session":"` + ClaudeSession + `","chain":null}`,
-		Reply:   `{"v":1,"ok":true,"kwak":"0.1.0"}`,
+		Request: `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"` + ClaudeSession + `","chain":null}`,
+		Reply:   `{"v":1,"ok":true,"kwak":"0.2.0"}`,
 	},
 	{
 		Name:    "codex mcp_hello, no env session",
-		Request: `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"codex","env_session":"","chain":null}`,
-		Reply:   `{"v":1,"ok":true,"kwak":"0.1.0"}`,
+		Request: `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"codex","env_session":"","chain":null}`,
+		Reply:   `{"v":1,"ok":true,"kwak":"0.2.0"}`,
 	},
 	{
 		Name:    "codex mcp_hello on Windows carries the chain",
-		Request: `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"codex","env_session":"","chain":` + windowsChain + `}`,
-		Reply:   `{"v":1,"ok":true,"kwak":"0.1.0"}`,
+		Request: `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"codex","env_session":"","chain":` + windowsChain + `}`,
+		Reply:   `{"v":1,"ok":true,"kwak":"0.2.0"}`,
 	},
 	{
 		Name:      "mcp_hello from a newer kwak with an unknown field",
-		Request:   `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null,"caps":["x"]}`,
-		Canonical: `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`,
-		Reply:     `{"v":1,"ok":true,"kwak":"0.1.0"}`,
+		Request:   `{"v":1,"kwak":"0.3.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null,"caps":["x"]}`,
+		Canonical: `{"v":1,"kwak":"0.3.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`,
+		Reply:     `{"v":1,"ok":true,"kwak":"0.2.0"}`,
 	},
 	{
 		Name:    "mcp_hello with protocol v2",
@@ -419,7 +419,7 @@ var IPC = []IPCCase{
 	{
 		Name:    "status, syncing",
 		Request: `{"v":1,"op":"status"}`,
-		Reply: `{"v":1,"ok":true,"kwak":"0.1.0","state":"syncing","server":"https://kwak.test","owner":"fcanela","machine":"laptop",` +
+		Reply: `{"v":1,"ok":true,"kwak":"0.2.0","state":"syncing","server":"https://kwak.test","owner":"fcanela","machine":"laptop",` +
 			`"pairing_id":"3f9a1c2e","listener_account":"` + StandingUser + `","key_expires_at":"2027-01-31T10:05:00Z",` +
 			`"settings":{"question_timeout":"15m"},` +
 			`"last_sync":"2026-11-02T10:41:00Z","caller_checks":"peer","resume":"replies, mentions","resume_runs":1,` +
@@ -440,20 +440,20 @@ var IPC = []IPCCase{
 	{
 		Name:    "status, unpaired",
 		Request: `{"v":1,"op":"status"}`,
-		Reply: `{"v":1,"ok":true,"kwak":"0.1.0","state":"unpaired","detail":"` + TextUnpaired + `","caller_checks":"peer",` +
+		Reply: `{"v":1,"ok":true,"kwak":"0.2.0","state":"unpaired","detail":"` + TextUnpaired + `","caller_checks":"peer",` +
 			`"resume_runs":0,"resume_active":0,"sessions":[]}`,
 	},
 	{
 		Name:    "status, waiting for the keyring",
 		Request: `{"v":1,"op":"status"}`,
-		Reply: `{"v":1,"ok":true,"kwak":"0.1.0","state":"waiting_keyring","detail":"waiting for the keyring (locked?)",` +
+		Reply: `{"v":1,"ok":true,"kwak":"0.2.0","state":"waiting_keyring","detail":"waiting for the keyring (locked?)",` +
 			`"server":"https://kwak.test","owner":"fcanela","machine":"laptop","pairing_id":"3f9a1c2e","caller_checks":"claimed",` +
 			`"resume":"off","resume_runs":0,"resume_active":0,"responder":"off","sessions":[]}`,
 	},
 	{
 		Name:    "status, connecting after a state reset",
 		Request: `{"v":1,"op":"status"}`,
-		Reply: `{"v":1,"ok":true,"kwak":"0.1.0","state":"connecting","server":"https://kwak.test","owner":"fcanela",` +
+		Reply: `{"v":1,"ok":true,"kwak":"0.2.0","state":"connecting","server":"https://kwak.test","owner":"fcanela",` +
 			`"machine":"laptop","pairing_id":"3f9a1c2e","sync_error":"registrar unreachable, HTTP 502","state_reset":true,` +
 			`"caller_checks":"peer","resume":"off","resume_runs":0,"resume_active":0,"responder":"off","sessions":[]}`,
 	},

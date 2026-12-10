@@ -114,7 +114,7 @@ func TestDiscoverThenInitialize(t *testing.T) {
 	var init initResult
 	json.Unmarshal(byID(t, msgs, "1").Result, &init)
 	want := initResult{ProtocolVersion: "2025-11-25", Capabilities: map[string]any{"tools": map[string]any{}},
-		ServerInfo: serverInfo{"kwak", "0.1.0"}, Instructions: Instructions}
+		ServerInfo: serverInfo{"kwak", "0.2.0"}, Instructions: Instructions}
 	if !reflect.DeepEqual(init, want) {
 		t.Fatalf("initialize: %+v", init)
 	}

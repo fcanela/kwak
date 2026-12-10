@@ -1,7 +1,7 @@
 # Manual harness checks
 
-These are the checks of spec section 10.6 (M1 to M25, and M5b), written as steps, plus one check
-that Codex sends `source` on SessionStart (S1). They need a real Claude Code or Codex, so most of
+These are the checks of spec section 10.6 (M1 to M26, and M5b), written as steps, plus one check
+that Codex sends `source` on SessionStart (S1). They need a real Claude Code, Codex or Pi, so most of
 them are **billed** model runs. Run them only with the maintainer's go-ahead.
 
 Each check says **billable** (it needs at least one model turn) or **not billable** (no model
@@ -620,6 +620,37 @@ Spec 5.16. With a throwaway `CODEX_HOME` that holds only `codex login` and a che
    `claude` call, and run steps 2 and 3 of M23 with it. Pass: the same answers, one line each.
 3. Ask in the prompt for the output of `date`. Pass: the run cannot run it (no shell tool with
    `features.shell_tool=false`); write down what the log shows.
+
+## M26. kwak's extension in a real Pi (not billable, needs `pi` on the PATH)
+
+Spec 6.5. The model is scripted (`test/pi/fake-provider.ts`): no network, no account. A shell
+script stands in for `kwak` and answers `KWAK_<event>` to each hook, so no listener is needed.
+Measured on Pi 1.9.0.
+
+```sh
+T="$(mktemp -d)"
+kwak setup pi --write --home "$T/pi" --exe "$PWD/test/pi/kwak"
+(cd "$T" && "$OLDPWD/test/pi/run.sh" "$T/pi" "$T/log")
+cat "$T/log"
+```
+
+1. Pass: the run prints `done` and `exit 0`. The log has the hooks `session-start`, `prompt`,
+   `stop`, `post-tool`, `stop`, `session-end`, in that order. In each, `folder` is `$T/pi`, and
+   `parent` is the same number: Pi's own pid.
+2. Pass: model call 1 ends with `user=KWAK_session-start\n\nKWAK_prompt`. Call 2 ends with
+   `user=KWAK_stop`: the end of the turn continued it once. Call 3 ends with
+   `toolResult=probe ok|KWAK_post-tool`: the post-tool text is inside the tool result, not in a
+   user message. The second `stop` hook has `"stop_hook_active":true` and adds no fourth call.
+3. A stuck hook: `(cd "$T" && "$OLDPWD/test/pi/run.sh" "$T/pi" "$T/log2" STUB_HANG=prompt)`. Pass:
+   `done`, `exit 0`, and about 4 s, not 25: Pi does not wait for a hook that ignores its timeout.
+4. A failed hook: the same with `"$T/log3" STUB_FAIL=stop`. Pass: `done`, `exit 0`, and `$T/log3` has
+   one model call, not three: the answer of a hook that exits with an error is not used, so the
+   turn is not continued.
+5. A noisy hook: the same with `"$T/log4" STUB_FLOOD=stop`, where the stand-in answers with 5 MB of
+   well-formed JSON. Pass: `done`, `exit 0`, and `$T/log4` has one model call: an answer over 1 MiB
+   is dropped, so the turn is not continued and the model never sees it.
+6. `kwak setup pi --remove --home "$T/pi"`, then `rm -rf "$T"`. Pass: `$T/pi/extensions/kwak.ts`
+   and `$T/pi/mcp.json` are gone before the `rm`.
 
 ## Afterwards
 

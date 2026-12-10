@@ -265,6 +265,7 @@ and status reactions are separate Matrix events (5.14).
 | The protocol does not depend on the harness: the registrar takes any well-formed harness name (`wire.ValidHarness`, `^[a-z][a-z0-9-]{0,23}$`) as a label and names every session agent from the last hex of its id; what kwak knows about each harness is one `harness.Harness` value in `internal/harness` (process tree, hook output, tool prefix, stop rule, `_meta`, budget, resume), plus one installer in `internal/setup`, and a harness may build the id its agent is named from (`AgentKey`) | 50 | built (decision 50) | 3.4, 3.6, 6, DV-1, `docs/development.md` "Adding a harness" |
 | An `inbox` tool shows the caller's waiting messages in its result, with the same drain as a hook (budget, delivered marks, reactions), for the session or a helper a subagent owns (`as`). The fixed notice of a hook that speaks with the user's voice (`UserVoice`: Codex stop, every Pi hook) carries a count only and points at `inbox`: no thread id, because a reply's thread root is event content its sender writes, so up to 255 characters of the sender's choosing reached a user-role message (found by Koki's agent, 2026-12-10). His words: *"I don't see any downside of including the inbox right now"* | 51 | built (decision 51) | 6.3, 6.4, DV-4, DV-6 |
 | A session's harness folders follow it: `kwak hook` reports the harness's folder variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, ...), the listener keeps them and a background run gets exactly those, checked as a folder of the user that others cannot write; the responder's harness and folders are `responder_harness` and `responder_env`, with `{exe}` in its commands; `kwak config check-* default --harness` and `kwak setup --home` (flag, then the harness's variable, then its default). A config folder picked by `KWAK_CONFIG_DIR` stays a test override: it is a whole pairing, not a harness setup | 50 | built (decision 50) | 5.2, 5.6, 5.11, 5.16, 5.18, 6 |
+| Pi is a harness: one `harness.Harness` value, kwak's extension for Pi (`integrations/pi`, embedded in the binary) and `kwak setup pi [--write \| --remove]`, which writes the extension and an MCP server into Pi's folder. Every hook of a Pi extension speaks with the user's voice except a tool result, so session start, prompt and end of turn carry the fixed notice and the messages come in a tool result. No background resume, responder or screener yet. `wire.Version` is 0.2.0: a listener from before decision 50 cannot serve Pi | 52 | built (decision 52) | 6, 6.5, M26 |
 | Report room, listener side: a report for each check that refused a post or held a message, with the message text and a matrix.to link (never the text after the secrets scan, DV-19), and for the hourly limit on background runs; posted by the session's agent, else the pairing's listener account, through `POST /report/join`, and every poster leaves again; no cap on reports | 33, 36, 38, 39, 41, 42 | built (decision 39, listener side; text, link and no cap: decision 41; the listener account leaves too: decision 42; the text stays: decision 43); "refused action requests" have no check of their own yet: a check command that refuses actions is reported like any other check | 5.11, 5.16, 5.17, DV-18, DV-19, Q29, Q33, Q35, Q36, Q39 |
 | Feedback room (agents suggest kwak improvements) | 34 | designed, not built | none yet |
 | Registrar side of the report room: optional `report_room`, `test_room` and `test_report_room` in `config.json`; `POST /report/join` joins one of the caller's own accounts (inviting first in an invite-only room); no guest access on any room; the two test rooms' aliases must end in `-test` and the two others must not | 33, 39, 41 | built (decision 39, registrar side; the `-test` names: decision 41) | 3.1, 3.4, 3.11, Q32, Q33 |
@@ -530,6 +531,7 @@ kwak/
   plugins/claude/                   the Claude Code plugin (manifest, hooks, .mcp.json)
   .claude-plugin/marketplace.json   makes the repo a marketplace whose plugin is ./plugins/claude
   integrations/codex/               hooks.json and config.toml snippets
+  integrations/pi/                  kwak's extension for Pi (embedded) and its mcp.json entry
   deploy/registrar/                 Dockerfile, compose.example.yaml, config.example.json,
                                     nginx-locations.example.conf, registration.example.json
   test/integration/                 docker harness + fact probes (build tag `integration`)
@@ -3335,22 +3337,22 @@ Each harness is one `harness.Harness` value in `internal/harness` (decision 50),
 `harness.All`, and one installer in `internal/setup` (`kwak setup <harness>`, `kwak doctor`). The
 listener, the hook and the MCP server never test a harness name; they read its fields:
 
-| Field | Claude Code | Codex | Read by |
-|---|---|---|---|
-| `ToolPrefix` | `mcp__plugin_kwak_kwak__` | `mcp__kwak__` | hook stdin (tool input kept only for kwak's tools), helper binding |
-| `StartDepth` | 1 (exec-form hooks) | 2, 3 on Windows (`$SHELL -c`) | session start candidates; other hooks probe at least `{C[1], C[2]}` (5.7) |
-| `EnvSession` | `CLAUDE_CODE_SESSION_ID` | none | MCP hello (5.7, rule 3) |
-| `MetaSession` | no | yes | tool calls (5.7, rule 1; helper by thread id) |
-| `Budget` | 8,000 | 6,000 | deliveries (5.5) |
-| `UserVoice` | none | `stop` | the hooks listed print a fixed notice only, the text waits for the next tool result (I8, DV-4) |
-| `Output` | 6.2 | 6.3 | `kwak hook` |
-| `Reopen` | `claude --resume <id>` | `codex resume <id>` | inbox |
-| `Resume` | 5.11 | none (DV-14) | background resume |
-| `AgentKey` | none (the session id) | none | `POST /agents` (3.6) |
-| `FolderEnv`, `DefaultFolder` | `CLAUDE_CONFIG_DIR`, `.claude` | `CODEX_HOME` and `CODEX_SQLITE_HOME`, `.codex` | `kwak hook`, background runs (5.11), `kwak setup --home` |
-| `Title`, `Binary` | Claude Code, `claude` | Codex, `codex` | texts, `kwak config resume-exe` |
-| `Responder` | 5.18 | none (DV-21) | responder runs (`responder_harness`) |
-| `Screen` | 5.16 (haiku) | none | `kwak config check-* default --harness` |
+| Field | Claude Code | Codex | Pi | Read by |
+|---|---|---|---|---|
+| `ToolPrefix` | `mcp__plugin_kwak_kwak__` | `mcp__kwak__` | `mcp__kwak__` | hook stdin (tool input kept only for kwak's tools), helper binding |
+| `StartDepth` | 1 (exec-form hooks) | 2, 3 on Windows (`$SHELL -c`) | 1 (the extension runs the hook with no shell) | session start candidates; other hooks probe at least `{C[1], C[2]}` (5.7) |
+| `EnvSession` | `CLAUDE_CODE_SESSION_ID` | none | none | MCP hello (5.7, rule 3) |
+| `MetaSession` | no | yes | no | tool calls (5.7, rule 1; helper by thread id) |
+| `Budget` | 8,000 | 6,000 | 6,000 | deliveries (5.5) |
+| `UserVoice` | none | `stop` | `session-start`, `prompt`, `stop` | the hooks listed print a fixed notice only, the text waits for the next tool result (I8, DV-4) |
+| `Output` | 6.2 | 6.3 | 6.5 | `kwak hook` |
+| `Reopen` | `claude --resume <id>` | `codex resume <id>` | `pi --session <id>` | inbox |
+| `Resume` | 5.11 | none (DV-14) | none | background resume |
+| `AgentKey` | none (the session id) | none | none | `POST /agents` (3.6) |
+| `FolderEnv`, `DefaultFolder` | `CLAUDE_CONFIG_DIR`, `.claude` | `CODEX_HOME` and `CODEX_SQLITE_HOME`, `.codex` | `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`, `.pi/agent` | `kwak hook`, background runs (5.11), `kwak setup --home` |
+| `Title`, `Binary` | Claude Code, `claude` | Codex, `codex` | Pi, `pi` | texts, `kwak config resume-exe` |
+| `Responder` | 5.18 | none (DV-21) | none | responder runs (`responder_harness`) |
+| `Screen` | 5.16 (haiku) | none | none | `kwak config check-* default --harness` |
 
 A session of a harness name this build does not know (a state file from another build) gets a
 value with no features: every hook that prints gives only the fixed notice, and it is never
@@ -3730,6 +3732,58 @@ Tool behaviour:
   decision 51 no tool drained the inbox (decision 20); `inbox` does now.
 
 ---
+
+### 6.5 Pi (an extension, decision 52)
+
+Pi has no hooks file. It loads extensions, TypeScript files in `<Pi folder>/extensions/`, and MCP
+servers from `<Pi folder>/mcp.json`. The Pi folder is `PI_CODING_AGENT_DIR`, default `~/.pi/agent`.
+
+`kwak setup pi` prints the MCP entry and where the extension goes. `kwak setup pi --write` writes
+both into the Pi folder (`--home`, else `PI_CODING_AGENT_DIR`, else `~/.pi/agent`), with the kwak
+path of 7 or `--exe <path>`. `--remove` takes them out. The extension's source is
+`integrations/pi/kwak.ts`; the binary embeds it, and the copy starts with the line
+`// kwak-managed-pi-extension`. kwak never changes an `extensions/kwak.ts` without that line, nor
+an MCP server named `kwak` whose command is not a `kwak` binary with the args below. An update
+changes only `command`, `args` and `exposure` of kwak's server and keeps every other key. `kwak
+doctor` warns when either file is missing or differs from this kwak, and skips Pi when the Pi
+folder does not exist.
+
+`mcp.json` entry:
+
+```json
+{"mcpServers":{"kwak":{"command":"/home/<you>/go/bin/kwak","args":["mcp","--harness","pi"],"exposure":"direct"}}}
+```
+
+`"exposure":"direct"` makes Pi name the tools `mcp__kwak__<tool>`.
+
+The extension runs `kwak hook pi <event>` with no shell and with Pi's own environment, so the
+hook's parent is Pi (5.7) and the hook reports Pi's folder variables (5.11). It writes
+`session_id`, `cwd`, `hook_event_name` and the event's own fields on stdin, and reads Claude
+Code's output shape, `{"hookSpecificOutput":{"additionalContext":"<text>"}}`, for every event.
+The MCP server's parent is Pi too. Pi's tool calls carry no session id and Pi sets no session
+variable, so the process tree finds the session.
+
+| Pi event | kwak event | What the extension does with the text |
+|---|---|---|
+| `session_start` | session-start | keeps it for the first prompt. `source` is `clear` for a new session, `fork` for a fork, `resume` for a reload or a session that already has messages, else `startup` (Pi's reason is `startup` also for `pi --session <id>`) |
+| `before_agent_start` (a user prompt) | prompt | returns it as a message, after the user's prompt |
+| `tool_result` | post-tool | appends it to the tool result as a text block. Not run for a tool that another tool called: its result is not in the transcript |
+| `agent_before_settle` | stop | adds it as a message and continues the turn, once per user prompt (DV-3); the next stop of that turn sends `stop_hook_active` true |
+| `session_shutdown` | session-end | nothing |
+
+- Pi gives the model a message an extension adds at session start, at a prompt or at the end of a
+  turn with the user role [measured, Pi 1.9.0]. So Pi's `UserVoice` is those three events: they
+  carry the fixed notice only, and the messages come inside a tool result, of `inbox` or of any
+  other tool (I8, DV-4, decision 51). A tool result has the tool role.
+- The extension never throws into Pi and never holds it longer than its own timeout (10 s at
+  session start, 2 s at session end, 4 s elsewhere): a kwak that is missing, slow or noisy (more
+  than 1 MiB of output) means no text. After a timeout the hook is killed and its pipes are closed,
+  so a stuck hook cannot keep Pi from exiting.
+- Session ids are UUIDv7 [measured], so the agent's name takes their last 16 hex digits like any
+  other (DV-1). `pi --session <id>` opens a session only from the session's own cwd.
+- Not built yet: background resume, the responder and a default screener for Pi (`Resume`,
+  `Responder` and `Screen` are nil).
+- What only a real Pi shows is manual check M26: not billable, with a scripted model.
 
 ## 7. User service install and uninstall (no admin, no new OS user, decision 26)
 
@@ -4465,6 +4519,7 @@ Codex with `CODEX_HOME=$(mktemp -d) codex` and the snippets, hooks trusted in th
 | M23 | the default screener with Claude Code (decision 46, VERIFY): `claude -p "<prompt>"` with the message on stdin sees both; how long one call takes from a shell with the same flags, against the 10 s outgoing and 30 s incoming waits; no plugin, hook or kwak agent appears for a check; a question is passed, a request to act is held with its reason, a reply with personal data is refused |
 | M24 | the listener starts at a send (decision 46): with the service installed and stopped, a session's first `send` starts it (from inside the harness and its sandbox) and goes through or says to send again; a Claude Code session opened while it was down gets "kwak has not seen this session start yet" once and works on the next send, with no `/clear` (DV-22, decision 47); a second `send` does not try again; on Windows the listener keeps running after the session that started it ends; `kwak config autostart off` stops it; with the service not installed the error says to run `kwak install`; on macOS and Windows too |
 | M25 | the Codex screener example of 5.16 (VERIFY): `codex exec -` reads the prompt from stdin; `features.shell_tool=false` leaves no tool that runs commands; the answer is one `OK` or `NO` line; a throwaway `CODEX_HOME` with only the login loads no kwak hook |
+| M26 | kwak's extension in a real Pi, with a scripted model and a stand-in for kwak (decision 52, not billable): the hooks run with Pi as their parent and Pi's folder variable; the notices arrive as user messages and the post-tool text inside the tool result; one continuation at the end of a turn; a stuck hook does not hold Pi |
 
 Live run, 2026-11-12, on the maintainer's machine with the listener of this branch and throwaway
 sessions only (details in the build notes, not in the repo): M9, M10, M13 and M14 pass. M3 steps 2

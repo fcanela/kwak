@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# A stand-in for `kwak hook pi <event>`, for manual check M26. It logs the call and answers
-# KWAK_<event>. STUB_HANG=<event>: ignore SIGTERM and hang at that event. STUB_FAIL=<event>: answer
+# A stand-in for kwak, for manual checks M26 and M27. `kwak mcp ...` is mcp.mjs, a server with the
+# names of kwak's tools. `kwak hook pi <event>` logs the call and answers KWAK_<event>. STUB_HANG=<event>: ignore SIGTERM and hang at that event. STUB_FAIL=<event>: answer
 # and then exit 1 at that event. STUB_FLOOD=<event>: a well-formed answer of 5 MB at that event.
+if [ "$1" = mcp ]; then exec node "$(dirname "$0")/mcp.mjs"; fi
 if [ "${STUB_HANG:-}" = "$3" ]; then trap '' TERM; sleep 25; exit 0; fi
 in=$(cat)
 if [ "${STUB_FLOOD:-}" = "$3" ]; then

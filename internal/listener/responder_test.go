@@ -383,7 +383,8 @@ func TestResponderQuestionsAreNotHandedOver(t *testing.T) {
 	}
 }
 
-// A responder run may use only reply, thread and status.
+// A responder run may use only reply, thread, status and inbox: inbox is how a run of a harness
+// whose hooks carry only the notice reads the question (decision 53).
 func TestResponderToolsAreFenced(t *testing.T) {
 	e := responderEnv(t)
 	e.deliver(event("$q", bob, e.clk.Now(), text("one?")))
@@ -393,12 +394,16 @@ func TestResponderToolsAreFenced(t *testing.T) {
 	e.start(510, "claude", s.SessionID, "startup", s.Cwd)
 	c := e.mcp(e.child(proc.ID{PID: 500, Start: 500}, 520).PID, "claude", "")
 	for _, tool := range []string{"send", "helper"} {
-		if r := e.tool(c, tool, `{"text":"x","name":"x","on":true}`); !r.IsError || !strings.Contains(r.Text, "a responder run answers with reply") {
+		if r := e.tool(c, tool, `{"text":"x","name":"x","on":true}`); !r.IsError || r.Text != "a responder run may call only reply, thread, inbox and status; "+tool+" is not for it" {
 			t.Fatalf("%s: %+v", tool, r)
 		}
 	}
 	if r := e.tool(c, "status", `{}`); r.IsError {
 		t.Fatalf("status: %+v", r)
+	}
+	e.deliver(event("$f", bob, e.clk.Now(), inThread(text("and the staging one?"), "$q")))
+	if r := e.tool(c, "inbox", `{}`); r.IsError || !strings.Contains(r.Text, "and the staging one?") {
+		t.Fatalf("inbox: %+v", r)
 	}
 }
 

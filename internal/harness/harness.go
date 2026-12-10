@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
@@ -92,6 +93,21 @@ func (h *Harness) ResumeExeCommand() string {
 		return "kwak config resume-exe"
 	}
 	return "kwak config resume-exe --harness " + string(h.Name)
+}
+
+// Resumable names the harnesses whose sessions kwak runs in the background, for a sentence:
+// "Claude Code and Pi".
+func Resumable() string {
+	var ts []string
+	for _, h := range All {
+		if h.Resume != nil {
+			ts = append(ts, h.Title)
+		}
+	}
+	if len(ts) < 2 {
+		return strings.Join(ts, "")
+	}
+	return strings.Join(ts[:len(ts)-1], ", ") + " and " + ts[len(ts)-1]
 }
 
 // Lookup returns the harness named name.

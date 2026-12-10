@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,11 @@ type result struct {
 }
 
 func fail(text string) result { return result{text: text, isErr: true} }
+
+// responderTools are the tools a responder run may call, whatever its command allows (spec 6.4):
+// it answers with reply, reads with thread and inbox, and status changes nothing. inbox is how a
+// run of a harness whose hooks carry only the notice at its start reads the question (decision 53).
+var responderTools = []string{wire.ToolReply, wire.ToolThread, wire.ToolInbox, wire.ToolStatus}
 
 // toolOp answers one tools/call (spec 6.4).
 func (l *Listener) toolOp(c *client, req wire.ToolRequest) wire.ToolResponse {
@@ -82,8 +88,10 @@ func (l *Listener) tool(c *client, req wire.ToolRequest) result {
 	if s == nil {
 		return fail(textNotSeen)
 	}
-	if s.Responder && req.Name != wire.ToolReply && req.Name != wire.ToolThread && req.Name != wire.ToolStatus {
-		return fail("a responder run answers with reply and reads with thread; " + req.Name + " is not for it")
+	if s.Responder && !slices.Contains(responderTools, req.Name) {
+		n := len(responderTools) - 1
+		return fail("a responder run may call only " + strings.Join(responderTools[:n], ", ") + " and " + responderTools[n] +
+			"; " + req.Name + " is not for it")
 	}
 	ctx, cancel := context.WithTimeout(l.bg, toolBudget)
 	defer cancel()

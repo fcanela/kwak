@@ -39,7 +39,7 @@ func TestStatus(t *testing.T) {
 		"Listener account: " + wiretest.StandingUser, // decision 42
 		"Key valid until: 2027-01-31",
 		"Owner settings: question timeout 15m\n",
-		"Background resume on this machine: replies, mentions (Claude Code sessions only); 1 runs, 0 running",
+		"Background resume on this machine: replies, mentions (Claude Code and Pi sessions only); 1 runs, 0 running",
 		"Responder on this machine: on, folder /home/u/kwak-responder\n", // decision 46
 		"Responder account: " + wiretest.ResponderUser,
 		"Loop ceiling: no more background runs for thread $Qx1abc after 50; a message from a person in it starts the count again",

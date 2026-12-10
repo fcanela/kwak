@@ -30,7 +30,7 @@ func (c *CLI) Setup(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 	var f pairFlags
 	f.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: kwak setup [--owner <name>] [--server <url>], or kwak setup claude|codex")
+		fmt.Fprintln(stderr, "usage: kwak setup [--owner <name>] [--server <url>], or kwak setup claude|codex|pi")
 		return 2
 	}
 	if c.env.Dev {

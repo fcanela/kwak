@@ -107,7 +107,7 @@ func printStatus(w io.Writer, st wire.StatusResponse) {
 		fmt.Fprintf(w, "Owner settings: question timeout %s\n", st.Settings.QuestionTimeout)
 	}
 	if st.Resume != "" {
-		fmt.Fprintf(w, "Background resume on this machine: %s (Claude Code sessions only); %d runs, %d running\n",
+		fmt.Fprintf(w, "Background resume on this machine: %s (Claude Code and Pi sessions only); %d runs, %d running\n",
 			st.Resume, st.ResumeRuns, st.ResumeActive)
 	}
 	if st.Responder != "" {

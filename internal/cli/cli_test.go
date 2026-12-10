@@ -571,7 +571,8 @@ func TestRepair(t *testing.T) {
 	before := r.config()
 	for k, v := range map[string]any{"responder": true, "responder_dir": "/opt/resp", "responder_prompt": "p",
 		"responder_command": []any{"/opt/x", "{session}"}, "responder_continue": []any{"/opt/x", "-r", "{session}"},
-		"responder_own_agents": true, "responder_timeout": "5m", "resume_timeout": "20m", "listener_autostart": false} {
+		"responder_own_agents": true, "responder_timeout": "5m", "resume_timeout": "20m", "listener_autostart": false,
+		"pi_agent_dir": "/home/u/.pi/agent", "pi_agent_dirs": []any{"/home/u/.pi/other"}, "responder_harness": "pi"} {
 		before[k] = v
 	}
 	data, _ := json.Marshal(before)

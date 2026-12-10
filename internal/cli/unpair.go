@@ -96,7 +96,7 @@ func (c *CLI) Unpair(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	failed := false
-	if err := os.Remove(filepath.Join(cdir, ConfigFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := removeConfig(cdir); err != nil {
 		if !*force {
 			return fail(stderr, "could not delete %s: %v", ConfigFile, err)
 		}

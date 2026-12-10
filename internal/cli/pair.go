@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -382,7 +381,10 @@ func (c *CLI) store(dir, keyName, key string, cfg *Config) error {
 	if v, err := c.env.Secrets.Get(keyName); err != nil || v != key {
 		return fmt.Errorf("the keyring did not give the key back (%v)", err)
 	}
-	if err := cfg.Save(dir); err != nil {
+	if _, err := modifyConfig(dir, c.env.InsecureHTTPForTests, true, func(f *Config) error {
+		f.setPairing(cfg)
+		return nil
+	}); err != nil {
 		return fmt.Errorf("could not write %s: %w", ConfigFile, err)
 	}
 	return nil
@@ -396,10 +398,20 @@ func (c *CLI) restore(dir, keyName string, old *Config, oldKey string) error {
 		if err := c.env.Secrets.Delete(keyName); err != nil && !errors.Is(err, secrets.ErrNotFound) {
 			errs = append(errs, err)
 		}
-		if err := os.Remove(filepath.Join(dir, ConfigFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeConfig(dir); err != nil {
 			errs = append(errs, err)
 		}
 		return errors.Join(errs...)
+	}
+	// Put config.json back first, and only if it is still there: when it is gone, kwak unpair
+	// removed it while this pairing ran, and it must not come back (nor the old key with it).
+	_, cerr := modifyConfig(dir, c.env.InsecureHTTPForTests, false, func(f *Config) error {
+		f.setPairing(old)
+		return nil
+	})
+	unpaired := errors.Is(cerr, ErrNotPaired)
+	if cerr != nil && !unpaired {
+		errs = append(errs, cerr)
 	}
 	oldName := old.KeyName()
 	if oldName != keyName || oldKey == "" {
@@ -407,13 +419,10 @@ func (c *CLI) restore(dir, keyName string, old *Config, oldKey string) error {
 			errs = append(errs, err)
 		}
 	}
-	if oldKey != "" {
+	if oldKey != "" && !unpaired {
 		if err := c.env.Secrets.Set(oldName, oldKey); err != nil {
 			errs = append(errs, err)
 		}
-	}
-	if err := old.Save(dir); err != nil {
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

@@ -15,12 +15,13 @@ import (
 	"github.com/fcanela/kwak/internal/wire"
 )
 
-const configUsage = "usage: kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex] [path] | " +
-	"resume-per-hour <n> | check-outgoing <path|default|off> | check-incoming <path|default|off> | responder [on|off] | autostart [on|off]"
+const configUsage = "usage: kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex|pi] [path] | " +
+	"resume-per-hour <n> | check-outgoing <path|default|off> | check-incoming <path|default|off> | responder [on|off] | " +
+	"responder-harness [claude|pi] | pi-agent-dir [path|off] | autostart [on|off]"
 
-// Config is kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex] [path] |
+// Config is kwak config resume [off|<triggers>] | resume-exe [--harness claude|codex|pi] [path] |
 // resume-per-hour <n> | check-outgoing <path|default|off> | check-incoming <path|default|off> |
-// responder [on|off] | autostart [on|off].
+// responder [on|off] | responder-harness [claude|pi] | pi-agent-dir [path|off] | autostart [on|off].
 func (c *CLI) Config(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, configUsage)
@@ -37,6 +38,10 @@ func (c *CLI) Config(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return c.configCheck(args[0], args[1:], stdout, stderr)
 	case "responder":
 		return c.configResponder(args[1:], stdout, stderr)
+	case "responder-harness":
+		return c.configResponderHarness(args[1:], stdout, stderr)
+	case "pi-agent-dir":
+		return c.configPiAgentDir(args[1:], stdout, stderr)
 	case "autostart":
 		return c.configAutostart(args[1:], stdout, stderr)
 	}
@@ -114,14 +119,16 @@ func (c *CLI) configResume(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Background resume on this machine: %s.\n\n%s\n%s\n", resumeText(cfg.ResumeTriggers()), resumeHelp, resumeUsage)
 		return 0
 	}
-	cfg.Resume = on
-	if err := cfg.Save(dir); err != nil {
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.Resume = on
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	fmt.Fprintf(stdout, "Background resume on this machine is now %s. The listener reads it before each batch of messages, "+
 		"so no restart is needed.\n", resumeText(on))
 	if len(on) > 0 {
-		fmt.Fprintln(stdout, "Only Claude Code sessions are resumed for now.")
+		fmt.Fprintln(stdout, "Only Claude Code and Pi sessions are resumed for now (Pi needs kwak config resume-exe --harness pi).")
 		if cfg.ResumeExe[wire.HarnessClaude] == "" {
 			fmt.Fprintln(stdout, "A resumed run needs the path of claude: run kwak config resume-exe in your own terminal.")
 		}
@@ -139,9 +146,9 @@ func resumeText(on []string) string {
 func (c *CLI) configResumeExe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kwak config resume-exe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := fs.String("harness", string(wire.HarnessClaude), "claude or codex")
+	harness := fs.String("harness", string(wire.HarnessClaude), "claude, codex or pi")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "usage: kwak config resume-exe [--harness claude|codex] [path]")
+		fmt.Fprintln(stderr, "usage: kwak config resume-exe [--harness claude|codex|pi] [path]")
 		return 2
 	}
 	h := wire.Harness(*harness)
@@ -152,7 +159,7 @@ func (c *CLI) configResumeExe(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	cfg, err := loadConfig(dir, c.env.InsecureHTTPForTests)
+	_, err = loadConfig(dir, c.env.InsecureHTTPForTests)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
@@ -172,11 +179,13 @@ func (c *CLI) configResumeExe(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, "%s: %v", p, err)
 	}
-	if cfg.ResumeExe == nil {
-		cfg.ResumeExe = map[wire.Harness]string{}
-	}
-	cfg.ResumeExe[h] = p
-	if err := cfg.Save(dir); err != nil {
+	if _, err = c.updateConfig(dir, func(cfg *Config) error {
+		if cfg.ResumeExe == nil {
+			cfg.ResumeExe = map[wire.Harness]string{}
+		}
+		cfg.ResumeExe[h] = p
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	fmt.Fprintf(stdout, "Recorded %s for background resume of %s sessions. The listener reads it when it starts; kwak install restarts it.\n", p, h)
@@ -201,12 +210,14 @@ func (c *CLI) configResumePerHour(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	cfg, err := loadConfig(dir, c.env.InsecureHTTPForTests)
+	_, err = loadConfig(dir, c.env.InsecureHTTPForTests)
 	if err != nil {
 		return fail(stderr, "%v", err)
 	}
-	cfg.ResumePerHour = n
-	if err := cfg.Save(dir); err != nil {
+	if _, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.ResumePerHour = n
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	fmt.Fprintf(stdout, "Recorded %d background resume runs per hour on this machine. More runs wait until the hour allows them; "+
@@ -231,9 +242,9 @@ func (c *CLI) configCheck(which string, args []string, stdout, stderr io.Writer)
 		return fail(stderr, "%v", err)
 	}
 	p := args[0]
-	slot, what := &cfg.CheckOutgoing, "outgoing"
+	what := "outgoing"
 	if which == "check-incoming" {
-		slot, what = &cfg.CheckIncoming, "incoming"
+		what = "incoming"
 	}
 	if p == "default" {
 		if p, err = writeScreener(dir, what, cfg.ResumeExe[wire.HarnessClaude], runtime.GOOS == "windows"); err != nil {
@@ -252,12 +263,18 @@ func (c *CLI) configCheck(which string, args []string, stdout, stderr io.Writer)
 		}
 	}
 	const reader = "The listener reads it for each message, so no restart is needed."
+	val := p
 	if p == "off" {
-		*slot = ""
-	} else {
-		*slot = p
+		val = ""
 	}
-	if err := cfg.Save(dir); err != nil {
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		if which == "check-incoming" {
+			cfg.CheckIncoming = val
+		} else {
+			cfg.CheckOutgoing = val
+		}
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	if p == "off" {
@@ -303,13 +320,16 @@ func (c *CLI) configResponder(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Responder on this machine: %s. Its folder: %s.\n\n%s\n%s\n", state, folder, responderHelp, responderUsage)
 		return 0
 	}
-	cfg.Responder = args[0] == "on"
-	if cfg.Responder {
+	on := args[0] == "on"
+	if on {
 		if err := listener.EnsureResponderDir(folder); err != nil {
 			return fail(stderr, "could not make the responder folder: %v", err)
 		}
 	}
-	if err := cfg.Save(dir); err != nil {
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.Responder = on
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	if !cfg.Responder {
@@ -319,14 +339,141 @@ func (c *CLI) configResponder(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "The responder on this machine is now on. The listener reads it before each batch of messages, "+
 		"so no restart is needed.\nIts folder is %s. Edit AGENTS.md there: where to look for answers, and what it may share.\n"+
 		"Each open question from another person's agent starts one unattended, billed run that can read your files.\n", folder)
-	if len(cfg.ResponderCommand) == 0 && cfg.ResumeExe[wire.HarnessClaude] == "" {
-		fmt.Fprintln(stdout, "A run needs the path of claude: run kwak config resume-exe in your own terminal, then kwak install.")
+	if h := cfg.ResponderHarnessOrDefault(); len(cfg.ResponderCommand) == 0 && cfg.ResumeExe[h] == "" {
+		fmt.Fprintf(stdout, "A run needs the path of %s: run kwak config resume-exe --harness %s in your own terminal, then kwak install.\n", h, h)
 	}
 	return 0
 }
 
 const responderHelp = "on: answer open questions from other people's agents, one run per question, in the responder folder.\n" +
 	"off: never (the default). The command, prompt, folder and limits are keys in config.json (see the docs)."
+
+const responderHarnessUsage = "usage: kwak config responder-harness [claude|pi]"
+
+const responderHarnessHelp = "claude (the default): responder runs use Claude Code.\n" +
+	"pi: responder runs use Pi, with read-only tools and kwak's reply and status tools.\n" +
+	"A Pi responder needs the path of pi (kwak config resume-exe --harness pi) and the Pi environment\n" +
+	"(kwak config pi-agent-dir). The listener reads this before each batch of messages, so no restart is needed."
+
+// configResponderHarness shows or sets which harness answers open questions (spec 5.18). claude is
+// the default, so it removes the key instead of writing it.
+func (c *CLI) configResponderHarness(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 || len(args) == 1 && args[0] != "claude" && args[0] != "pi" {
+		fmt.Fprintln(stderr, responderHarnessUsage)
+		return 2
+	}
+	dir, err := c.env.ConfigDir()
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	cfg, err := loadConfig(dir, c.env.InsecureHTTPForTests)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if len(args) == 0 {
+		fmt.Fprintf(stdout, "Responder harness on this machine: %s.\n\n%s\n%s\n", cfg.ResponderHarnessOrDefault(), responderHarnessHelp, responderHarnessUsage)
+		return 0
+	}
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.ResponderHarness = ""
+		if args[0] == "pi" {
+			cfg.ResponderHarness = wire.HarnessPi
+		}
+		return nil
+	}); err != nil {
+		return fail(stderr, "could not write %s: %v", ConfigFile, err)
+	}
+	fmt.Fprintf(stdout, "The responder harness on this machine is now %s.\n", args[0])
+	if len(cfg.ResponderCommand) > 0 || len(cfg.ResponderContinue) > 0 {
+		fmt.Fprintf(stdout, "Warning: responder_command and responder_continue are set in config.json. They decide which program runs, "+
+			"not this setting: they must launch %s (use {exe} for the path of its program), or the responder runs something else.\n", args[0])
+	}
+	if args[0] == "pi" {
+		if cfg.ResumeExe[wire.HarnessPi] == "" && len(cfg.ResponderCommand) == 0 {
+			fmt.Fprintln(stdout, "A run needs the path of pi: run kwak config resume-exe --harness pi in your own terminal, then kwak install.")
+		}
+		if cfg.PiAgentDir == "" {
+			fmt.Fprintln(stdout, "No Pi agent dir is set, so a run uses the listener's environment. kwak config pi-agent-dir <path> sets it.")
+		}
+	}
+	return 0
+}
+
+// expandHome reads a leading "~" or "~/" in p as home, the way setup does (setup.expandTilde).
+func expandHome(p, home string) string {
+	switch {
+	case p == "~":
+		return home
+	case strings.HasPrefix(p, "~/"), strings.HasPrefix(p, "~"+string(filepath.Separator)):
+		return filepath.Join(home, p[2:])
+	}
+	return p
+}
+
+const piAgentDirUsage = "usage: kwak config pi-agent-dir [absolute path|off]"
+
+const piAgentDirHelp = "The Pi environment (PI_CODING_AGENT_DIR) for a Pi run that has no agent dir of its own: a responder\n" +
+	"run, or a resumed session that never told kwak its agent dir. A resumed Pi session uses the agent dir it\n" +
+	"reported only if you approved it: this setting approves its value, and kwak setup pi --write approves the\n" +
+	"environment it writes into. Not set (the default): the run inherits the listener's environment,\n" +
+	"which under systemd does not hold your shell's variables."
+
+// configPiAgentDir shows or sets the fallback Pi agent dir of runs (spec 5.11, 5.18). It must be an
+// absolute path: the listener has no shell to expand ~ or resolve a relative path.
+func (c *CLI) configPiAgentDir(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, piAgentDirUsage)
+		return 2
+	}
+	dir, err := c.env.ConfigDir()
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	cfg, err := loadConfig(dir, c.env.InsecureHTTPForTests)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if len(args) == 0 {
+		cur := cfg.PiAgentDir
+		if cur == "" {
+			cur = "not set"
+		}
+		fmt.Fprintf(stdout, "Pi agent dir for background runs on this machine: %s.\n", cur)
+		if len(cfg.PiAgentDirs) > 0 {
+			fmt.Fprintf(stdout, "Pi agent dirs approved by kwak setup pi --write: %s.\n", strings.Join(cfg.PiAgentDirs, ", "))
+		}
+		fmt.Fprintf(stdout, "\n%s\n%s\n", piAgentDirHelp, piAgentDirUsage)
+		return 0
+	}
+	p := args[0]
+	val := ""
+	if p != "off" {
+		// A leading ~ means the home directory, as in Pi's getAgentDir() and kwak setup pi; Clean
+		// drops a trailing slash. What is left must be a dir the listener keeps (wire.ValidAgentDir).
+		if h, err := os.UserHomeDir(); err == nil {
+			p = expandHome(p, h)
+		}
+		if !filepath.IsAbs(p) {
+			return fail(stderr, "%s is not an absolute path. Give the full path of the Pi agent dir (for example /home/you/.pi/agent), or off", args[0])
+		}
+		val = filepath.Clean(p)
+		if !wire.ValidAgentDir(val) {
+			return fail(stderr, "%q cannot be used as a Pi agent dir: it has control characters. Give the plain path of the Pi agent dir, or off", args[0])
+		}
+	}
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.PiAgentDir = val
+		return nil
+	}); err != nil {
+		return fail(stderr, "could not write %s: %v", ConfigFile, err)
+	}
+	if p == "off" {
+		fmt.Fprintln(stdout, "The Pi agent dir for background runs is now off. A run uses the listener's environment.")
+		return 0
+	}
+	fmt.Fprintf(stdout, "Recorded %s as the Pi agent dir for background runs. The listener reads it at each run, so no restart is needed.\n", cfg.PiAgentDir)
+	return 0
+}
 
 const autostartUsage = "usage: kwak config autostart [on|off]"
 
@@ -354,8 +501,10 @@ func (c *CLI) configAutostart(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	on := args[0] == "on"
-	cfg.ListenerAutostart = &on
-	if err := cfg.Save(dir); err != nil {
+	if cfg, err = c.updateConfig(dir, func(cfg *Config) error {
+		cfg.ListenerAutostart = &on
+		return nil
+	}); err != nil {
 		return fail(stderr, "could not write %s: %v", ConfigFile, err)
 	}
 	fmt.Fprintf(stdout, "Listener autostart on this machine is now %s.\n", args[0])

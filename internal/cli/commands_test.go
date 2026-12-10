@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestStatus(t *testing.T) {
 		"Listener account: " + wiretest.StandingUser, // decision 42
 		"Key valid until: 2027-01-31",
 		"Owner settings: question timeout 15m\n",
-		"Background resume on this machine: replies, mentions (Claude Code sessions only); 1 runs, 0 running",
+		"Background resume on this machine: replies, mentions (Claude Code and Pi sessions only); 1 runs, 0 running",
 		"Responder on this machine: on, folder /home/u/kwak-responder\n", // decision 46
 		"Responder account: " + wiretest.ResponderUser,
 		"Loop ceiling: no more background runs for thread $Qx1abc after 50; a message from a person in it starts the count again",
@@ -234,6 +235,137 @@ func TestConfigResponder(t *testing.T) {
 	}
 }
 
+// kwak config responder on names the path to record for the harness that will answer: claude by
+// default (the old hint, now with its harness flag), pi when responder_harness is pi.
+func TestConfigResponderOnNamesTheHarnessExe(t *testing.T) {
+	r := newRig(t)
+	r.paired()
+	cfg := r.config()
+	delete(cfg, "resume_exe")
+	data, _ := json.Marshal(cfg)
+	os.WriteFile(filepath.Join(r.cfgDir, ConfigFile), data, 0o600)
+	_, out, _ := r.run(r.cli.Config, "", "responder", "on")
+	if !strings.Contains(out, "A run needs the path of claude: run kwak config resume-exe --harness claude in your own terminal") {
+		t.Errorf("claude hint: %s", out)
+	}
+	r.run(r.cli.Config, "", "responder-harness", "pi")
+	_, out, _ = r.run(r.cli.Config, "", "responder", "on")
+	if !strings.Contains(out, "A run needs the path of pi: run kwak config resume-exe --harness pi in your own terminal") {
+		t.Errorf("pi hint: %s", out)
+	}
+}
+
+// kwak config pi-agent-dir [path|off] (spec 5.11, 5.18) sets the Pi environment for runs that have no
+// session agent dir. Only an absolute path is taken; off removes the key; nothing else changes.
+func TestConfigPiAgentDir(t *testing.T) {
+	r := newRig(t)
+	piDir := wiretest.AbsDir("home", "u", ".pi", "agent")
+	if code, _, errs := r.run(r.cli.Config, "", "pi-agent-dir", piDir); code != 1 || !strings.Contains(errs, "not paired") {
+		t.Errorf("unpaired: exit %d: %s", code, errs)
+	}
+	r.paired()
+	if code, out, _ := r.run(r.cli.Config, "", "pi-agent-dir"); code != 0 || !strings.Contains(out, "Pi agent dir for background runs on this machine: not set") {
+		t.Errorf("show: exit %d:\n%s", code, out)
+	}
+	code, out, errs := r.run(r.cli.Config, "", "pi-agent-dir", piDir)
+	if code != 0 || r.config()["pi_agent_dir"] != piDir || !strings.Contains(out, "Recorded "+piDir) {
+		t.Fatalf("set: exit %d: %s %s", code, out, errs)
+	}
+	if code, out, _ := r.run(r.cli.Config, "", "pi-agent-dir"); code != 0 || !strings.Contains(out, "Pi agent dir for background runs on this machine: "+piDir) {
+		t.Errorf("show: exit %d:\n%s", code, out)
+	}
+	for _, bad := range []string{"relative/dir", "~other/agent", "."} {
+		code, _, errs := r.run(r.cli.Config, "", "pi-agent-dir", bad)
+		if code != 1 || !strings.Contains(errs, "is not an absolute path") || r.config()["pi_agent_dir"] != piDir {
+			t.Errorf("%q: exit %d %s, key %v", bad, code, errs, r.config()["pi_agent_dir"])
+		}
+	}
+	// A leading ~ is the home directory and a trailing slash is dropped, as setup does; values
+	// ValidAgentDir rejects are refused with a clear error and change nothing (A-009).
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	want := filepath.Join(home, "envs", "pi")
+	if code, out, errs := r.run(r.cli.Config, "", "pi-agent-dir", "~/envs/pi/"); code != 0 || r.config()["pi_agent_dir"] != want || !strings.Contains(out, "Recorded "+want) {
+		t.Errorf("tilde: exit %d: %s %s key %v", code, out, errs, r.config()["pi_agent_dir"])
+	}
+	if code, _, errs := r.run(r.cli.Config, "", "pi-agent-dir", piDir+"/"); code != 0 || r.config()["pi_agent_dir"] != piDir {
+		t.Errorf("trailing slash: exit %d: %s key %v", code, errs, r.config()["pi_agent_dir"])
+	}
+	for _, bad := range []string{piDir + "\nx", piDir + "\x00", piDir + "\x7f"} {
+		code, out, errs := r.run(r.cli.Config, "", "pi-agent-dir", bad)
+		if code != 1 || !strings.Contains(errs, "cannot be used as a Pi agent dir") || out != "" || r.config()["pi_agent_dir"] != piDir {
+			t.Errorf("%q: exit %d %s %s, key %v", bad, code, out, errs, r.config()["pi_agent_dir"])
+		}
+	}
+	if code, _, _ := r.run(r.cli.Config, "", "pi-agent-dir", wiretest.AbsDir("a"), wiretest.AbsDir("b")); code != 2 {
+		t.Errorf("two paths: exit %d", code)
+	}
+	if code, out, _ := r.run(r.cli.Config, "", "pi-agent-dir", "off"); code != 0 || r.config()["pi_agent_dir"] != nil || !strings.Contains(out, "is now off") {
+		t.Errorf("off: exit %d %s, key %v", code, out, r.config()["pi_agent_dir"])
+	}
+	if len(r.reg.log()) != 0 || len(r.ln.ops) != 0 || r.config()["future_field"] == nil {
+		t.Error("config pi-agent-dir called out or lost a field")
+	}
+}
+
+// With custom responder commands set, responder-harness warns that they decide which program
+// runs (B-004); without them it does not, and the help names the real tool fence (A-014).
+func TestConfigResponderHarnessWarnsAboutCustomCommands(t *testing.T) {
+	r := newRig(t)
+	r.paired()
+	_, out, _ := r.run(r.cli.Config, "", "responder-harness", "pi")
+	if strings.Contains(out, "Warning") {
+		t.Errorf("warned without custom commands:\n%s", out)
+	}
+	cfg := r.config()
+	cfg["responder_command"] = []string{"{claude}", "-p", "{prompt}", "--session-id", "{session}"}
+	cfg["responder_continue"] = []string{"{claude}", "-p", "{prompt}", "--resume", "{session}"}
+	data, _ := json.Marshal(cfg)
+	os.WriteFile(filepath.Join(r.cfgDir, ConfigFile), data, 0o600)
+	code, out, _ := r.run(r.cli.Config, "", "responder-harness", "pi")
+	for _, s := range []string{"Warning: responder_command and responder_continue are set", "they must launch pi", "{exe}"} {
+		if code != 0 || !strings.Contains(out, s) {
+			t.Errorf("exit %d, output lacks %q:\n%s", code, s, out)
+		}
+	}
+	_, out, _ = r.run(r.cli.Config, "", "responder-harness")
+	if !strings.Contains(out, "reply and status tools") || strings.Contains(out, "thread") {
+		t.Errorf("help:\n%s", out)
+	}
+}
+
+// kwak config responder-harness [claude|pi] (spec 5.18): claude is the default and is not written;
+// pi is written; anything else is refused and leaves the file as it was.
+func TestConfigResponderHarness(t *testing.T) {
+	r := newRig(t)
+	if code, _, errs := r.run(r.cli.Config, "", "responder-harness", "pi"); code != 1 || !strings.Contains(errs, "not paired") {
+		t.Errorf("unpaired: exit %d: %s", code, errs)
+	}
+	r.paired()
+	if code, out, _ := r.run(r.cli.Config, "", "responder-harness"); code != 0 || !strings.Contains(out, "Responder harness on this machine: claude") {
+		t.Errorf("show: exit %d:\n%s", code, out)
+	}
+	code, out, errs := r.run(r.cli.Config, "", "responder-harness", "pi")
+	if code != 0 || r.config()["responder_harness"] != "pi" || !strings.Contains(out, "is now pi") {
+		t.Fatalf("pi: exit %d: %s %s", code, out, errs)
+	}
+	if code, out, _ := r.run(r.cli.Config, "", "responder-harness"); code != 0 || !strings.Contains(out, "Responder harness on this machine: pi") {
+		t.Errorf("show: exit %d:\n%s", code, out)
+	}
+	for _, bad := range []string{"codex", "gemini", "PI"} {
+		if code, _, _ := r.run(r.cli.Config, "", "responder-harness", bad); code != 2 || r.config()["responder_harness"] != "pi" {
+			t.Errorf("%q: exit %d, key %v", bad, code, r.config()["responder_harness"])
+		}
+	}
+	if code, out, _ := r.run(r.cli.Config, "", "responder-harness", "claude"); code != 0 || r.config()["responder_harness"] != nil || !strings.Contains(out, "is now claude") {
+		t.Errorf("claude: exit %d %s, key %v", code, out, r.config()["responder_harness"])
+	}
+	if len(r.reg.log()) != 0 || len(r.ln.ops) != 0 || r.config()["future_field"] == nil {
+		t.Error("config responder-harness called out or lost a field")
+	}
+}
+
 func TestConfigResumeExe(t *testing.T) {
 	r := newRig(t)
 	bin := filepath.Join(t.TempDir(), "claude")
@@ -261,6 +393,10 @@ func TestConfigResumeExe(t *testing.T) {
 	code, _, _ = r.run(r.cli.Config, "", "resume-exe", "--harness", "codex", bin)
 	if code != 0 || r.config()["resume_exe"].(map[string]any)["codex"] != bin {
 		t.Errorf("codex: exit %d", code)
+	}
+	code, _, _ = r.run(r.cli.Config, "", "resume-exe", "--harness", "pi", bin)
+	if code != 0 || r.config()["resume_exe"].(map[string]any)["pi"] != bin {
+		t.Errorf("pi: exit %d", code)
 	}
 	if code, _, _ := r.run(r.cli.Config, "", "resume-exe", filepath.Dir(bin)); code != 1 {
 		t.Error("a directory was accepted")
@@ -352,7 +488,7 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil || c.Version != 1 || c.ResumeMax != DefaultResumeMax {
 		t.Fatalf("old file: %+v %v", c, err)
 	}
-	if err := c.Save(dir); err != nil {
+	if err := c.save(dir); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, ConfigFile))
@@ -360,7 +496,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("saved %s", data)
 	}
 	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
+	if len(entries) != 1 { // config.json only
 		t.Errorf("temp files left: %v", entries)
 	}
 }

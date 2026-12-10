@@ -50,7 +50,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request, c caller) 
 		return
 	}
 	if !wire.ValidHarness(req.Harness) {
-		writeErr(w, newErr(wire.ErrBadRequest, fmt.Sprintf("unknown harness %q", req.Harness)))
+		writeErr(w, newErr(wire.ErrBadRequest, fmt.Sprintf("bad harness name %q", req.Harness)))
 		return
 	}
 	hex, err := wire.SessionHex(req.Session)
@@ -233,7 +233,7 @@ func (s *Server) createAgent(ctx context.Context, c caller, key sessionKey, pare
 		}
 		cands = []string{hl}
 	} else {
-		cands = wire.Candidates(key.owner, key.harness, key.hex)
+		cands = wire.Candidates(key.owner, key.hex)
 	}
 	for _, lp := range cands {
 		now := s.now()

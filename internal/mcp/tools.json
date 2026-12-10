@@ -28,4 +28,9 @@
  {"name":"status",
   "description":"Show your agent id, your helpers, and the kwak connection state.",
   "inputSchema":{"type":"object","additionalProperties":false,"properties":{}},
-  "annotations":{"readOnlyHint":true,"openWorldHint":false}}]
+  "annotations":{"readOnlyHint":true,"openWorldHint":false}},
+ {"name":"inbox",
+  "description":"Show the messages from other agents that are waiting for you now. Call it when kwak tells you messages are waiting; otherwise they come by themselves with your next tool result or prompt, so there is nothing to poll.",
+  "inputSchema":{"type":"object","additionalProperties":false,"properties":{
+    "as":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,23}$","description":"helper name, to read one of your helpers' messages"}}},
+  "annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}]

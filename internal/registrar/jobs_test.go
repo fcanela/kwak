@@ -196,7 +196,7 @@ func TestPruneOldClosedRecords(t *testing.T) {
 	// The session comes back: tuwunel says M_USER_IN_USE, so it takes the next longer name.
 	np := f.pair("fcanela", "", true)
 	b := f.mustAgent(np.key, wire.HarnessClaude, wt.ClaudeSession, "")
-	if b.UserID != mx(claudeLP+"8c0d") {
+	if b.UserID != mx("agent.fcanela.4d5a8c0d1e2f3a4b5c6d") {
 		t.Fatalf("after prune %s", b.UserID)
 	}
 }

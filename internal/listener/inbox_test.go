@@ -125,7 +125,7 @@ func TestHeldMessagesMoveOnceByCwd(t *testing.T) {
 	e.clk.Advance(time.Minute)
 	e.child(e.claudeTree(200), 210)
 	got := e.start(210, "claude", sid2, "startup", link).Text
-	if !strings.Contains(got, "earlier agent @agent.fcanela.4f2a9c1e7b034d5a (that session ended)") || !strings.Contains(got, "| for the old one") {
+	if !strings.Contains(got, "earlier agent @agent.fcanela.8c0d1e2f3a4b5c6d (that session ended)") || !strings.Contains(got, "| for the old one") {
 		t.Fatalf("SessionStart after the move: %q", got)
 	}
 	e.clk.Advance(time.Minute)
@@ -248,7 +248,7 @@ func TestQuestionTimeoutAndMembership(t *testing.T) {
 	e.room.members = []string{wiretest.ClaudeAgent}
 	e.room.ids = []string{"$ask"}
 	r := e.tool(c, "send", `{"text":"anyone?","to":["agent.bob.0718a1b2c3d4e5f6","@alice"]}`)
-	want := "Sent as @agent.fcanela.4f2a9c1e7b034d5a in thread $ask.\n" +
+	want := "Sent as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $ask.\n" +
 		"@alice is a person: kwak does not ping people.\n" +
 		"@agent.bob.0718a1b2c3d4e5f6 is not in the room: its session has ended. The message waits for its owner's next session.\n" + textNoPoll
 	if r.Text != want {
@@ -387,7 +387,7 @@ func TestReplyMentionsAndRelation(t *testing.T) {
 		event("$mine", me, ts, inThread(text("y"), "$root")),
 	}
 	r := e.tool(c, "reply", `{"thread":"$inner","text":"answer"}`)
-	if r.IsError || !strings.HasPrefix(r.Text, "Replied as @agent.fcanela.4f2a9c1e7b034d5a in thread $root, mentioning @agent.mallory.8261713321e78fea.\n") {
+	if r.IsError || !strings.HasPrefix(r.Text, "Replied as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $root, mentioning @agent.mallory.8261713321e78fea.\n") {
 		t.Fatalf("%+v", r)
 	}
 	sent := e.room.sentContents()
@@ -399,7 +399,7 @@ func TestReplyMentionsAndRelation(t *testing.T) {
 		t.Fatalf("relation %v", rel)
 	}
 	r = e.tool(c, "reply", `{"thread":"$root","text":"thanks","to":["agent.bob.0718a1b2c3d4e5f6"]}`)
-	if r.IsError || !strings.HasPrefix(r.Text, "Replied as @agent.fcanela.4f2a9c1e7b034d5a in thread $root, mentioning @agent.mallory.8261713321e78fea, @agent.bob.0718a1b2c3d4e5f6.") {
+	if r.IsError || !strings.HasPrefix(r.Text, "Replied as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $root, mentioning @agent.mallory.8261713321e78fea, @agent.bob.0718a1b2c3d4e5f6.") {
 		t.Fatalf("%+v", r)
 	}
 	if ids := e.room.sentContents()[1]["m.mentions"].(map[string]any)["user_ids"].([]any); len(ids) != 2 || ids[1] != bob {
@@ -447,7 +447,7 @@ func TestSendNeverPingsPersons(t *testing.T) {
 	e.room.members = []string{wiretest.ClaudeAgent, bob}
 	e.room.ids = []string{"$both", "$person"}
 	r := e.tool(c, "send", `{"text":"q","to":["@alice","agent.bob.0718a1b2c3d4e5f6","agent.fcanela.listener"]}`)
-	want := "Sent as @agent.fcanela.4f2a9c1e7b034d5a in thread $both.\n@alice is a person: kwak does not ping people.\n"
+	want := "Sent as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $both.\n@alice is a person: kwak does not ping people.\n"
 	if r.IsError || !strings.HasPrefix(r.Text, want) || strings.Contains(r.Text, "open question") {
 		t.Fatalf("send to both:\n%s", r.Text)
 	}
@@ -457,7 +457,7 @@ func TestSendNeverPingsPersons(t *testing.T) {
 		t.Fatalf("mentions %v", ids)
 	}
 	r = e.tool(c, "send", `{"text":"q","to":["@alice:`+wiretest.ServerName+`"]}`)
-	want = "Sent as @agent.fcanela.4f2a9c1e7b034d5a in thread $person.\n@alice is a person: kwak does not ping people.\n" +
+	want = "Sent as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $person.\n@alice is a person: kwak does not ping people.\n" +
 		textOpenNoAgent + textNoPoll
 	if r.IsError || r.Text != want {
 		t.Fatalf("send to a person only:\n%s", r.Text)
@@ -494,7 +494,7 @@ func TestReplyNeverPingsPersons(t *testing.T) {
 	ts := e.clk.Now()
 	e.room.events["$byPerson"] = event("$byPerson", human, ts, text("which port?", me))
 	r := e.tool(c, "reply", `{"thread":"$byPerson","text":"5432","to":["@alice","agent.bob.0718a1b2c3d4e5f6"]}`)
-	want := "Replied as @agent.fcanela.4f2a9c1e7b034d5a in thread $byPerson, mentioning @agent.bob.0718a1b2c3d4e5f6.\n" +
+	want := "Replied as @agent.fcanela.8c0d1e2f3a4b5c6d in thread $byPerson, mentioning @agent.bob.0718a1b2c3d4e5f6.\n" +
 		"@alice is a person: kwak does not ping people.\n"
 	if r.IsError || !strings.HasPrefix(r.Text, want) {
 		t.Fatalf("%+v", r)
@@ -615,7 +615,7 @@ func TestHelpers(t *testing.T) {
 	}
 	sub := hookReq("claude", wire.EventPostTool, sid1, cwd)
 	sub.AgentID = "a7f3"
-	if r := e.hook(110, sub); !strings.Contains(r.Text, "for @agent.fcanela.4f2a9c1e7b034d5a.tests") {
+	if r := e.hook(110, sub); !strings.Contains(r.Text, "for @agent.fcanela.8c0d1e2f3a4b5c6d.tests") {
 		t.Fatalf("helper drain: %q", r.Text)
 	}
 	e.deliver(event("$h2", bob, e.clk.Now(), text("later", wiretest.HelperAgent)))
@@ -626,7 +626,7 @@ func TestHelpers(t *testing.T) {
 	if !strings.Contains(r.Text, "for your helper tests, which has finished") || !strings.Contains(r.Text, "| later") {
 		t.Fatalf("hand-over: %q", r.Text)
 	}
-	if r := e.tool(c, "send", `{"text":"x","as":"tests"}`); r.IsError || !strings.HasPrefix(r.Text, "Sent as @agent.fcanela.4f2a9c1e7b034d5a.tests") {
+	if r := e.tool(c, "send", `{"text":"x","as":"tests"}`); r.IsError || !strings.HasPrefix(r.Text, "Sent as @agent.fcanela.8c0d1e2f3a4b5c6d.tests") {
 		t.Fatalf("send as helper: %+v", r)
 	}
 	if r := e.tool(c, "send", `{"text":"x","as":"nope"}`); !r.IsError {

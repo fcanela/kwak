@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
@@ -607,7 +608,7 @@ func (f *FakeHarness) MustCall(t *testing.T, tool string, args any) string {
 }
 
 // ToolName is the harness's name for a kwak tool (spec 6.4).
-func (f *FakeHarness) ToolName(tool string) string { return wire.ToolPrefix(f.Harness) + tool }
+func (f *FakeHarness) ToolName(tool string) string { return harness.Get(f.Harness).ToolPrefix + tool }
 
 // Kill SIGKILLs the fake harness process; its kwak mcp child sees stdin close.
 func (f *FakeHarness) Kill(t *testing.T) {

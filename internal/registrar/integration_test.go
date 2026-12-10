@@ -151,14 +151,14 @@ func TestRegistrarAgainstTuwunel(t *testing.T) {
 	if c := callAPI(t, api.URL, "POST", wire.PathAgents, cr.OwnerKey, req, &ag); c != 200 || !ag.New {
 		t.Fatalf("agent: %d %+v", c, ag)
 	}
-	if ag.UserID != "@agent.alice.4f2a9c1e7b034d5a:"+server || ag.RoomID != room {
+	if ag.UserID != "@agent.alice.8c0d1e2f3a4b5c6d:"+server || ag.RoomID != room {
 		t.Fatalf("agent %+v", ag)
 	}
 	agent := env.Client(ag.AccessToken)
 	if _, err := agent.Send(ctx, room, "it-1", map[string]string{"msgtype": "m.text", "body": "hello from the agent"}); err != nil {
 		t.Fatalf("agent sends: %v", err)
 	}
-	if name := displayName(t, env, ag.AccessToken, ag.UserID); name != "agent.alice.4f2a9c1e7b034d5a" {
+	if name := displayName(t, env, ag.AccessToken, ag.UserID); name != "agent.alice.8c0d1e2f3a4b5c6d" {
 		t.Fatalf("display name %q", name)
 	}
 
@@ -200,7 +200,7 @@ func TestRegistrarAgainstTuwunel(t *testing.T) {
 	waitFor(t, "last_active from the agent's message", func() (string, bool) {
 		var ok bool
 		store.View(func(st *registrar.State) {
-			a := st.Agents["agent.alice.4f2a9c1e7b034d5a"]
+			a := st.Agents["agent.alice.8c0d1e2f3a4b5c6d"]
 			ok = a != nil && a.Closed == nil && !a.LastActive.IsZero()
 		})
 		return "", ok

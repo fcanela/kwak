@@ -30,7 +30,7 @@ func startLogged(t *testing.T, ctx context.Context, grace time.Duration, mode, g
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { log.Close() })
-	wait, err := execRunner{Grace: grace}.Start(ctx, t.TempDir(), []string{exe}, log)
+	wait, err := execRunner{Grace: grace}.Start(ctx, t.TempDir(), []string{exe}, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}

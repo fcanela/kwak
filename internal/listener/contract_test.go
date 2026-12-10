@@ -180,6 +180,10 @@ func arrange(t *testing.T, e *env, c wiretest.IPCCase) wire.Harness {
 	case "tool status":
 		e.addHelper(e.claudeLive(), "tests", wiretest.HelperAgent)
 		e.setPhase(wire.StateSyncing, "")
+	case "tool inbox":
+		e.claudeLive(qItem, aItem)
+	case "tool inbox, nothing waiting":
+		e.claudeLive()
 	case "codex tool call carries _meta":
 		hello = wire.HarnessCodex
 		e.pid.Store(int64(codexMCP.PID))

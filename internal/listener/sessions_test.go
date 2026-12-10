@@ -32,7 +32,7 @@ func TestLinkHookFirst(t *testing.T) {
 		t.Fatalf("hello did not link: %+v", s)
 	}
 	e.waitAgent(k1)
-	if r := e.tool(c, "status", `{}`); !strings.HasPrefix(r.Text, "Agent: @agent.fcanela.4f2a9c1e7b034d5a\n") {
+	if r := e.tool(c, "status", `{}`); !strings.HasPrefix(r.Text, "Agent: @agent.fcanela.8c0d1e2f3a4b5c6d\n") {
 		t.Fatalf("status: %+v", r)
 	}
 }

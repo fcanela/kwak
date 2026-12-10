@@ -100,6 +100,8 @@ func (l *Listener) tool(c *client, req wire.ToolRequest) result {
 		return l.toolThread(ctx, s, req, args)
 	case wire.ToolHelper:
 		return l.toolHelper(ctx, s, req, args)
+	case wire.ToolInbox:
+		return l.toolInbox(s, req, args)
 	}
 	return l.toolStatus(s)
 }
@@ -142,17 +144,17 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 			}
 		}
 	}
-	if c.harness == wire.HarnessCodex && meta != "" {
+	if l.harnessOf(c.harness).MetaSession && meta != "" {
 		for _, s := range cands {
 			if s.SessionID == meta {
 				return s
 			}
 		}
-		key := sessionKey(wire.HarnessCodex, meta)
+		key := sessionKey(c.harness, meta)
 		if _, exists := l.st.Sessions[key]; !exists && c.hOK {
 			now := l.d.Clock.Now()
 			h := c.h
-			s := &session{Key: key, Harness: wire.HarnessCodex, SessionID: meta, HarnessProc: &h, Tools: true,
+			s := &session{Key: key, Harness: c.harness, SessionID: meta, HarnessProc: &h, Tools: true,
 				Helpers: map[string]*helper{}, Started: now, LastUse: now, Active: true}
 			s.Inbox.init()
 			l.st.Sessions[key] = s
@@ -176,7 +178,8 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 	return nil
 }
 
-// identity picks the helper a call acts as: as=..., or on Codex the helper bound to the thread id.
+// identity picks the helper a call acts as: as=..., or on a harness with _meta (Codex) the helper
+// bound to the thread id.
 func (l *Listener) identity(s *session, as, metaThread string) (string, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -186,7 +189,7 @@ func (l *Listener) identity(s *session, as, metaThread string) (string, string) 
 		}
 		return "", "you have no helper named " + as + "; create it with the helper tool"
 	}
-	if s.Harness == wire.HarnessCodex && metaThread != "" && metaThread != s.SessionID {
+	if l.harnessOf(s.Harness).MetaSession && metaThread != "" && metaThread != s.SessionID {
 		for n, h := range s.Helpers {
 			if h.Bound == metaThread && h.UserID != "" {
 				return n, ""
@@ -760,13 +763,42 @@ func (l *Listener) toolHelper(ctx context.Context, s *session, req wire.ToolRequ
 	if e != "" {
 		return fail(e)
 	}
-	if s.Harness == wire.HarnessCodex && req.MetaThread != "" && req.MetaThread != s.SessionID {
+	if l.harnessOf(s.Harness).MetaSession && req.MetaThread != "" && req.MetaThread != s.SessionID {
 		l.mu.Lock()
 		l.bindLocked(s, a.Name, req.MetaThread)
 		l.mu.Unlock()
 	}
 	return result{text: fmt.Sprintf("Created %s. If a subagent will use it, call this tool from that subagent, "+
 		"and pass as=%q to send and reply.", l.short(uid), a.Name)}
+}
+
+// toolInbox delivers the messages waiting for the session's agent, or for its helper named in as
+// (or bound to the Codex thread), in the tool result: the same drain as a hook (5.5), so the
+// budget, the delivered marks and the reactions are the same. A tool result never speaks with the
+// user's voice, so this is how a harness whose hooks all do (UserVoice) reads its messages in a
+// turn with no other tool call (decision 51).
+func (l *Listener) toolInbox(s *session, req wire.ToolRequest, raw json.RawMessage) result {
+	var a struct {
+		As string `json:"as"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return fail("bad arguments")
+	}
+	helper, e := l.identity(s, a.As, req.MetaThread)
+	if e != "" {
+		return fail(e)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	q, me := &s.Inbox, s.Agent
+	if helper != "" {
+		q, me = &s.Helpers[helper].Inbox, s.Helpers[helper].UserID
+	}
+	text, _ := l.drainLocked(s, helper, q, me, l.d.Clock.Now())
+	if text == "" {
+		return result{text: "No messages are waiting for you. " + textNoPoll}
+	}
+	return result{text: text}
 }
 
 func (l *Listener) toolStatus(s *session) result {

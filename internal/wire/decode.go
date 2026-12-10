@@ -106,8 +106,10 @@ func parseVersion(s string) ([3]int, error) {
 	return v, nil
 }
 
-// ValidHarness reports whether h is a supported harness.
-func ValidHarness(h Harness) bool { return h == HarnessClaude || h == HarnessCodex }
+// ValidHarness reports whether h is a well-formed harness name. The protocol does not depend on
+// the harness, so any name of the right shape is valid; package harness says which ones this
+// kwak runs in.
+func ValidHarness(h Harness) bool { return HarnessName.MatchString(string(h)) }
 
 // ValidEvent reports whether e is a kwak hook event.
 func ValidEvent(e string) bool {
@@ -145,11 +147,11 @@ func field[T any](raw json.RawMessage) T {
 // ParseHookStdin builds the HookRequest for one hook call from the harness's stdin. Decoding is
 // tolerant: unknown fields are ignored, and a known field of the wrong type counts as absent.
 // stdin must still be one JSON object or null. tool_input is kept only when it is an object and the tool
-// is one of kwak's own. It also returns hook_event_name, which Claude's output echoes. Chain is
-// left for the caller (Windows).
-func ParseHookStdin(h Harness, event string, stdin []byte) (HookRequest, string, error) {
+// is one of kwak's own, named with toolPrefix. It also returns hook_event_name, which Claude's
+// output echoes. Chain is left for the caller (Windows).
+func ParseHookStdin(h Harness, toolPrefix, event string, stdin []byte) (HookRequest, string, error) {
 	if !ValidHarness(h) {
-		return HookRequest{}, "", fmt.Errorf("wire: unknown harness %q", h)
+		return HookRequest{}, "", fmt.Errorf("wire: bad harness name %q", h)
 	}
 	if !ValidEvent(event) {
 		return HookRequest{}, "", fmt.Errorf("wire: unknown hook event %q", event)
@@ -168,7 +170,7 @@ func ParseHookStdin(h Harness, event string, stdin []byte) (HookRequest, string,
 		StopHookActive: field[bool](in.StopHookActive),
 		ToolName:       field[string](in.ToolName),
 	}
-	if _, ok := ToolFromName(h, r.ToolName); ok && field[map[string]json.RawMessage](in.ToolInput) != nil {
+	if _, ok := ToolFromName(toolPrefix, r.ToolName); ok && field[map[string]json.RawMessage](in.ToolInput) != nil {
 		r.ToolInput = in.ToolInput
 	}
 	return r, field[string](in.HookEventName), nil
@@ -181,30 +183,19 @@ const (
 	ToolThread = "thread"
 	ToolHelper = "helper"
 	ToolStatus = "status"
+	ToolInbox  = "inbox"
 )
 
 // Tools lists every MCP tool name.
-var Tools = []string{ToolSend, ToolReply, ToolThread, ToolHelper, ToolStatus}
-
-// ToolPrefix is the prefix a harness puts before kwak's tool names.
-func ToolPrefix(h Harness) string {
-	switch h {
-	case HarnessClaude:
-		return "mcp__plugin_kwak_kwak__"
-	case HarnessCodex:
-		return "mcp__kwak__"
-	}
-	return ""
-}
+var Tools = []string{ToolSend, ToolReply, ToolThread, ToolHelper, ToolStatus, ToolInbox}
 
 // ToolFromName returns the kwak tool behind a harness tool name, such as
-// "mcp__plugin_kwak_kwak__helper" on Claude.
-func ToolFromName(h Harness, name string) (string, bool) {
-	p := ToolPrefix(h)
-	if p == "" {
+// "mcp__plugin_kwak_kwak__helper" with prefix "mcp__plugin_kwak_kwak__".
+func ToolFromName(prefix, name string) (string, bool) {
+	if prefix == "" {
 		return "", false
 	}
-	t, ok := strings.CutPrefix(name, p)
+	t, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return "", false
 	}

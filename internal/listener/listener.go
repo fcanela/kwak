@@ -20,7 +20,9 @@ import (
 	"time"
 
 	"github.com/fcanela/kwak/internal/check"
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
+	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/secrets"
 	"github.com/fcanela/kwak/internal/wire"
@@ -62,7 +64,9 @@ type Matrix interface {
 // Runner starts a background resume or a responder run; os/exec in production. Cancelling ctx
 // kills the run.
 type Runner interface {
-	Start(ctx context.Context, dir string, argv []string, log io.Writer) (wait func() error, err error)
+	// env changes the listener's environment for the run: each key is set to its value, or
+	// removed when the value is "".
+	Start(ctx context.Context, dir string, argv []string, env map[string]string, log io.Writer) (wait func() error, err error)
 }
 
 // Clock gives wall-clock time and timers. Deadlines are wall-clock times in state.json.
@@ -91,6 +95,10 @@ type Config struct {
 	Version    string               // this kwak's version; "" means wire.Version
 	Budget     map[wire.Harness]int // characters per delivery; default 8,000 on Claude, 6,000 on Codex
 	CheckDir   func(string) bool    // the cwd check of 5.6; default: absolute, clean, an existing directory
+	// CheckFolder checks a harness folder a run is given (5.11); default: paths.UserDir.
+	CheckFolder func(string) bool
+	// Harnesses are the harnesses this listener serves; nil is harness.All.
+	Harnesses []*harness.Harness
 }
 
 // ConfigVersion is the config.json version this kwak writes.
@@ -243,6 +251,12 @@ func New(cfg Config, stateDir string, d Deps) (*Listener, error) {
 	}
 	if cfg.CheckDir == nil {
 		cfg.CheckDir = realDir
+	}
+	if cfg.CheckFolder == nil {
+		cfg.CheckFolder = paths.UserDir
+	}
+	if cfg.Harnesses == nil {
+		cfg.Harnesses = harness.All
 	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, err

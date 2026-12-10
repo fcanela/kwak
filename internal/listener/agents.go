@@ -165,7 +165,7 @@ func (l *Listener) agentCall(h wire.Harness, sid, helper string) (wire.Agent, er
 	ctx, cancel := context.WithTimeout(l.bg, 30*time.Second)
 	defer cancel()
 	return l.d.Registrar.Agent(ctx, wire.AgentRequest{
-		RequestID: l.randomHex(16), Harness: h, Session: sid, Helper: helper,
+		RequestID: l.randomHex(16), Harness: h, Session: l.harnessOf(h).SessionKey(sid), Helper: helper,
 	})
 }
 

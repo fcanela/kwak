@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
@@ -90,7 +92,11 @@ func (l *Listener) serveConn(nc net.Conn) {
 			return
 		case wire.OpMCPHello:
 			var m wire.MCPHello
-			if wire.Decode(line, &m) != nil || !wire.ValidHarness(m.Harness) {
+			if wire.Decode(line, &m) != nil {
+				c.write(wire.Refuse(wire.IPCErrBadInput))
+				continue
+			}
+			if _, known := l.knows(m.Harness); !known {
 				c.write(wire.Refuse(wire.IPCErrBadInput))
 				continue
 			}
@@ -317,11 +323,8 @@ func (l *Listener) inbox() wire.InboxResponse {
 		if n == 0 {
 			continue
 		}
-		cmd := "claude --resume " + s.SessionID
-		if s.Harness == wire.HarnessCodex {
-			cmd = "codex resume " + s.SessionID
-		}
-		if s.Cwd != "" {
+		cmd := reopenCommand(l.harnessOf(s.Harness), s.SessionID, s.Env, runtime.GOOS)
+		if cmd != "" && s.Cwd != "" {
 			cmd += " (run it in " + s.Cwd + ")"
 		}
 		r.Sessions = append(r.Sessions, wire.InboxSession{
@@ -330,4 +333,26 @@ func (l *Listener) inbox() wire.InboxResponse {
 		})
 	}
 	return r
+}
+
+// reopenCommand is the command a person runs to open session id again, or "" when the harness has
+// none. The session lives in its folders, so their variables go first, in the form of the shell
+// of goos: VAR='dir' cmd for sh, $env:VAR='dir'; cmd for PowerShell.
+func reopenCommand(h *harness.Harness, id string, env map[string]string, goos string) string {
+	if h.Reopen == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, name := range h.FolderEnv {
+		v := env[name]
+		if v == "" {
+			continue
+		}
+		if goos == "windows" {
+			b.WriteString("$env:" + name + "='" + strings.ReplaceAll(v, "'", "''") + "'; ")
+		} else {
+			b.WriteString(name + "='" + strings.ReplaceAll(v, "'", `'\''`) + "' ")
+		}
+	}
+	return b.String() + h.Reopen(id)
 }

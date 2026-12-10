@@ -84,7 +84,7 @@ func TestScanLeavesOrdinaryTextAlone(t *testing.T) {
 		"Bearer " + strings.Repeat("x", 30),
 		armor("BEGIN PRIVATE KEY") + " starts a PEM block; never paste one.",
 		"thread $Fz8xTq3kLmN0pQrStUvWxYz0123456789abcdefgh:kwak.example.org",
-		"@agent.fcanela.4f2a9c1e7b034d5a:kwak.example.org",
+		"@agent.fcanela.8c0d1e2f3a4b5c6d:kwak.example.org",
 		"session 6b29fc40-ca47-4a2b-9c3d-1f5e8a7b6c0d",
 		"sha256 " + strings.Repeat("9f86d081884c7d65", 4),
 		"commit 7a01730c4b2f8e9d1a3b5c7d9e0f1a2b3c4d5e6f",

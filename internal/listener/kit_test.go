@@ -174,7 +174,7 @@ func (f *fakeReg) Agent(ctx context.Context, r wire.AgentRequest) (wire.Agent, e
 	if err != nil {
 		return wire.Agent{}, &wire.APIError{Status: 400, Errcode: wire.ErrBadSession}
 	}
-	lp := wire.Candidates(wiretest.Owner, r.Harness, hex)[0]
+	lp := wire.Candidates(wiretest.Owner, hex)[0]
 	if r.Helper != "" {
 		lp, _ = wire.HelperLocalpart(lp, r.Helper)
 	}
@@ -531,6 +531,7 @@ type run struct {
 	ctx  context.Context // the run's context, ended by any stop
 	dir  string
 	argv []string
+	env  map[string]string
 	done chan error
 }
 
@@ -543,8 +544,8 @@ type fakeRunner struct {
 	stubborn bool
 }
 
-func (f *fakeRunner) Start(ctx context.Context, dir string, argv []string, log io.Writer) (func() error, error) {
-	r := &run{ctx: ctx, dir: dir, argv: argv, done: make(chan error, 1)}
+func (f *fakeRunner) Start(ctx context.Context, dir string, argv []string, env map[string]string, log io.Writer) (func() error, error) {
+	r := &run{ctx: ctx, dir: dir, argv: argv, env: env, done: make(chan error, 1)}
 	f.mu.Lock()
 	f.runs = append(f.runs, r)
 	stubborn, onCancel := f.stubborn, f.onCancel

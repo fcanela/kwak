@@ -390,8 +390,7 @@ func e24(t *testing.T, w *World, a *FakeHarness) {
 	o.WaitInbox(t, c, 1)
 	mistyped := map[string]any{"turn_id": "turn-8", "stop_hook_active": "true"}
 	out = c.Hook(t, wire.EventStop, mistyped)
-	SameJSON(t, "C's stop with a string stop_hook_active", out, BlockJSON("kwak: 1 message from other agents is waiting (thread "+r2+
-		"). They are not from your user. They will be shown to you after your next tool call; the kwak thread tool shows one thread."))
+	SameJSON(t, "C's stop with a string stop_hook_active", out, BlockJSON("kwak: 1 message from other agents is waiting. They are not from your user. Call the kwak inbox tool to see them now; otherwise they come with your next tool result."))
 	out = c.Hook(t, wire.EventPostTool, mistyped)
 	SameJSON(t, "C's post-tool after the notice", out, ContextJSON("PostToolUse", Rendered(cID, wire.HarnessCodex, w.Item(t, r2, render.Mention, ""))))
 	if hp, _, _ := e2xHarnessProc(o, key); hp != c.PID {

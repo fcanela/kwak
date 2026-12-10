@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fcanela/kwak/internal/harness"
 )
 
 // The default screener (decision 46, spec 5.16): a check command that kwak writes, one per
@@ -41,10 +43,10 @@ Write one line only: OK, or NO: and a short reason.
 `,
 }
 
-// screenerScript is the check command for one direction. The model gets no tools, no MCP server
-// and no user settings, so no plugin or hook loads (the fence of spec 5.16). It runs from /, so no
-// CLAUDE.md of a folder loads either.
-func screenerScript(claude, prompt string) string {
+// screenerScript is the check command for one direction: it runs the screen command of a harness
+// (harness Screen), which gives the model no tools, no MCP server and no plugin or hook (the fence
+// of spec 5.16). It runs from /, so no instructions file of a folder loads either.
+func screenerScript(screen, prompt string) string {
 	return `#!/bin/sh
 # kwak default screener (decision 46, spec 5.16). kwak wrote this file and never writes over it:
 # edit it as you like, or delete it to have kwak config write it again.
@@ -54,8 +56,7 @@ func screenerScript(claude, prompt string) string {
 prompt=$(cat ` + shQuote(prompt) + `) || { echo "the screener prompt file cannot be read"; exit 1; }
 cd / || exit 1
 # Nothing above reads stdin, so the message on stdin reaches the model.
-answer=$(` + shQuote(claude) + ` -p "$prompt" --model haiku --setting-sources project --tools "" \
-  --strict-mcp-config --mcp-config '{"mcpServers":{}}' --permission-mode dontAsk) ||
+answer=$(` + screen + `) ||
   { echo "the screener model did not answer"; exit 1; }
 case "$answer" in
   OK*) exit 0 ;;
@@ -72,17 +73,17 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // writeScreener makes the screener folder (0700) in configDir and writes the check command and
 // the prompt file of one direction ("outgoing" or "incoming") when they are missing. It never
 // writes over a file that is there. It returns the path of the check command.
-func writeScreener(configDir, way, claude string, windows bool) (string, error) {
+func writeScreener(configDir, way string, h *harness.Harness, exe string, windows bool) (string, error) {
 	if windows {
 		return "", errors.New("the default screener is a shell script, which Windows does not run. " +
 			"Write a check command (.cmd or .exe) and give its path instead (spec 5.16)")
 	}
-	if claude == "" {
-		return "", errors.New("the default screener needs the path of claude: run kwak config resume-exe first")
+	if exe == "" {
+		return "", fmt.Errorf("the default screener needs the path of %s: run %s first", h.BinaryName(), h.ResumeExeCommand())
 	}
 	dir := filepath.Join(configDir, ScreenerFolder)
 	script, prompt := filepath.Join(dir, "check-"+way), filepath.Join(dir, way+".md")
-	for _, p := range []string{claude, prompt} {
+	for _, p := range []string{exe, prompt} {
 		if !filepath.IsAbs(p) || strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 			return "", fmt.Errorf("%q is not an absolute path a script can carry", p)
 		}
@@ -93,7 +94,7 @@ func writeScreener(configDir, way, claude string, windows bool) (string, error) 
 	if err := writeNew(prompt, screenerPrompts[way], 0o600); err != nil {
 		return "", err
 	}
-	if err := writeNew(script, screenerScript(claude, prompt), 0o700); err != nil {
+	if err := writeNew(script, screenerScript(h.Screen(exe), prompt), 0o700); err != nil {
 		return "", err
 	}
 	return script, nil

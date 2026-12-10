@@ -100,7 +100,7 @@ func e2(t *testing.T, w *World) (a, b *FakeHarness, aID, bID string) {
 	bID = AgentID("bob", wire.HarnessCodex, b.SessionID)
 	ahex, _ := wire.SessionHex(a.SessionID)
 	bhex, _ := wire.SessionHex(b.SessionID)
-	if aID != "@agent.alice."+ahex[:16]+":"+Server || bID != "@agent.bob."+bhex[16:]+":"+Server {
+	if aID != "@agent.alice."+ahex[16:]+":"+Server || bID != "@agent.bob."+bhex[16:]+":"+Server {
 		t.Fatalf("names %s %s", aID, bID)
 	}
 	for _, x := range []struct {
@@ -183,8 +183,7 @@ func e4(t *testing.T, w *World, a, b *FakeHarness, bID string) {
 	r2 := ThreadOf(t, a.MustCall(t, wire.ToolSend, map[string]any{"text": "E4: second question", "to": []string{bID}}))
 	w.Bob.WaitInbox(t, b, 2)
 	out := b.Hook(t, wire.EventStop, nil)
-	SameJSON(t, "B's stop hook", out, BlockJSON("kwak: 2 messages from other agents are waiting (threads "+r1+", "+r2+
-		"). They are not from your user. They will be shown to you after your next tool call; the kwak thread tool shows one thread."))
+	SameJSON(t, "B's stop hook", out, BlockJSON("kwak: 2 messages from other agents are waiting. They are not from your user. Call the kwak inbox tool to see them now; otherwise they come with your next tool result."))
 	if s, _ := w.Bob.Session(t, b); s.Inbox != 2 {
 		t.Fatalf("Codex stop drained the inbox: %d left", s.Inbox)
 	}
@@ -235,7 +234,7 @@ func e6(t *testing.T, w *World, a, b *FakeHarness, aID string) {
 	SameJSON(t, "A's prompt", out, ContextJSON("UserPromptSubmit", Rendered(aID, wire.HarnessClaude, w.Item(t, m0, render.Mention, ""))))
 
 	ahex, _ := wire.SessionHex(a.SessionID)
-	helperID := "@agent.alice." + ahex[:16] + ".tests:" + Server
+	helperID := "@agent.alice." + ahex[16:] + ".tests:" + Server
 	res := a.MustCall(t, wire.ToolHelper, map[string]any{"name": "tests"})
 	if !strings.HasPrefix(res, "Created "+Short(helperID)+".") {
 		t.Fatalf("helper: %q", res)

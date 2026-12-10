@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
@@ -66,7 +67,8 @@ func (c *CLI) Setup(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "kwak: the listener did not connect within %d s%s. Check kwak status and kwak doctor.\n",
 			int(SetupWait.Seconds()), why)
 	}
-	for _, h := range []wire.Harness{wire.HarnessClaude, wire.HarnessCodex} {
+	for _, hs := range harness.All {
+		h := hs.Name
 		fmt.Fprintln(stdout)
 		if err := c.env.PrintHarness(stdout, h); err != nil {
 			code = fail(stderr, "could not print the %s steps: %v", h, err)

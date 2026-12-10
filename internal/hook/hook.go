@@ -5,14 +5,15 @@
 package hook
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
+	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/proc"
@@ -38,17 +39,27 @@ type Caller func(ctx context.Context, req wire.HookRequest) (wire.HookResponse, 
 type MainFunc func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
 // Run handles one hook call. It always returns 0. chain may be nil; it is set only on Windows.
-func Run(h wire.Harness, event string, stdin io.Reader, stdout io.Writer, call Caller, chain func() []proc.ID) int {
+// getenv reads the hook's environment, which is the harness's, for its folder variables; nil
+// reports none.
+func Run(h wire.Harness, event string, stdin io.Reader, stdout io.Writer, call Caller, chain func() []proc.ID,
+	getenv func(string) string) int {
+	hs, ok := harness.Lookup(h)
+	if !ok {
+		return 0
+	}
 	data, err := io.ReadAll(io.LimitReader(stdin, MaxStdin+1))
 	if err != nil || len(data) > MaxStdin {
 		return 0
 	}
-	req, hookEvent, err := wire.ParseHookStdin(h, event, data)
+	req, hookEvent, err := wire.ParseHookStdin(h, hs.ToolPrefix, event, data)
 	if err != nil {
 		return 0
 	}
 	if chain != nil {
 		req.Chain = chain()
+	}
+	if getenv != nil {
+		req.Env = hs.Folders(getenv)
 	}
 	timeout := ExchangeTimeout
 	switch event {
@@ -69,57 +80,15 @@ func Run(h wire.Harness, event string, stdin io.Reader, stdout io.Writer, call C
 	return 0
 }
 
-type specific struct {
-	HookEventName     string `json:"hookEventName"`
-	AdditionalContext string `json:"additionalContext"`
-}
-
-type contextOutput struct {
-	HookSpecificOutput specific `json:"hookSpecificOutput"`
-}
-
-type blockOutput struct {
-	Decision string `json:"decision"`
-	Reason   string `json:"reason"`
-}
-
 // Output is what the hook prints for the listener's text, or nil. hookEvent is stdin's
-// hook_event_name; only Claude's post-tool reads it, to tell PostToolUseFailure apart.
+// hook_event_name, which some harnesses echo. A stop hook that already continued the turn once
+// prints nothing (DV-3).
 func Output(h wire.Harness, event, hookEvent string, stopActive bool, text string) []byte {
-	if text == "" {
+	hs, ok := harness.Lookup(h)
+	if !ok || text == "" || hs.Output == nil || (event == wire.EventStop && stopActive) {
 		return nil
 	}
-	var v any
-	switch event {
-	case wire.EventSessionStart:
-		v = contextOutput{specific{"SessionStart", text}}
-	case wire.EventPrompt:
-		v = contextOutput{specific{"UserPromptSubmit", text}}
-	case wire.EventPostTool:
-		name := "PostToolUse"
-		if h == wire.HarnessClaude && hookEvent == "PostToolUseFailure" {
-			name = hookEvent
-		}
-		v = contextOutput{specific{name, text}}
-	case wire.EventStop:
-		if stopActive {
-			return nil
-		}
-		if h == wire.HarnessCodex {
-			v = blockOutput{"block", text}
-		} else {
-			v = contextOutput{specific{"Stop", text}}
-		}
-	default:
-		return nil
-	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(v) != nil {
-		return nil
-	}
-	return b.Bytes()
+	return hs.Output(event, hookEvent, text)
 }
 
 // Dial returns the Caller that talks to the listener at socket: one request and one reply per
@@ -132,17 +101,19 @@ func Dial(socket string) Caller {
 	}
 }
 
-// NewMain returns `kwak hook <claude|codex> <event>`. procs is read only on Windows.
+// NewMain returns `kwak hook <harness> <event>`. procs is read only on Windows.
 func NewMain(procs proc.Reader) MainFunc {
 	chain := proc.ClientChain(runtime.GOOS, procs)
 	return func(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-		return mainWith(args, stdin, stdout, stderr, paths.SocketPath, chain)
+		return mainWith(args, stdin, stdout, stderr, paths.SocketPath, chain, os.Getenv)
 	}
 }
 
-func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, socket func() (string, error), chain func() []proc.ID) int {
-	if len(args) != 2 || !wire.ValidHarness(wire.Harness(args[0])) || !wire.ValidEvent(args[1]) {
-		fmt.Fprintln(stderr, "usage: kwak hook <claude|codex> <session-start|prompt|post-tool|stop|session-end|subagent-stop>")
+func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, socket func() (string, error), chain func() []proc.ID,
+	getenv func(string) string) int {
+	if len(args) != 2 || !known(args[0]) || !wire.ValidEvent(args[1]) {
+		fmt.Fprintf(stderr, "usage: kwak hook <%s> <session-start|prompt|post-tool|stop|session-end|subagent-stop>\n",
+			strings.Join(harness.Names(), "|"))
 		return 0
 	}
 	path, err := socket()
@@ -152,5 +123,10 @@ func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, socket f
 			return wire.HookResponse{}, err
 		}
 	}
-	return Run(wire.Harness(args[0]), args[1], stdin, stdout, call, chain)
+	return Run(wire.Harness(args[0]), args[1], stdin, stdout, call, chain, getenv)
+}
+
+func known(name string) bool {
+	_, ok := harness.Lookup(wire.Harness(name))
+	return ok
 }

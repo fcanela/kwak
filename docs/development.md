@@ -85,8 +85,8 @@ make dev            # builds bin/kwak
   reason a session's `send` never starts a listener while the dev listener is down (a release
   kwak starts its installed service then, spec 5.6): it says "a dev build never starts the user
   service; run kwak listen in a terminal";
-- refuses `kwak setup codex --write` and `--remove` unless `CODEX_HOME` is set, so it never edits
-  your real `~/.codex`;
+- refuses `kwak setup codex --write` and `--remove` unless `--home` or `CODEX_HOME` names the
+  folder, so it never edits your real `~/.codex`;
 - says so in `kwak version`, `kwak status` and `kwak doctor`.
 
 `go install github.com/fcanela/kwak/cmd/kwak@<version>` and the Nix package never set the flag, so
@@ -244,6 +244,40 @@ Things that would touch a real setup, and how this guide avoids them:
   folder is `~/.config/kwak-dev/screener`, and each check is a billed `haiku` run (M23).
 - The registrar and the Matrix server are shared. Changes there are deployed by the maintainer
   (`docs/deploy.md`). Ask the maintainer.
+
+## Adding a harness
+
+The protocol with the registrar does not depend on the harness (decision 50, spec 6). The
+registrar takes any harness name of the right shape and names agents from the end of the session
+id, so a new harness needs no server deploy. On the machine, a harness is two values and a folder:
+
+1. **`internal/harness/<name>.go`**: one `harness.Harness` value, added to `harness.All`. Fill
+   `Name`, `Title`, `ToolPrefix`, `StartDepth`, `Budget`, `Output` and `Reopen`, and `FolderEnv`
+   with `DefaultFolder`: the variables the harness itself reads to move its folders (settings,
+   login, plugins, sessions), main one first, folders only, never a secret. kwak hook reports
+   them and background runs get them (spec 5.11). Set `Binary` when the command is not `Name`.
+   Set the rest only when the harness has the feature:
+   - `UserVoice`: the hook events whose output the harness gives the model as a user message
+     (I8, DV-4), such as `stop` on Codex, or `session-start`, `prompt` and `stop` on a harness
+     whose hooks all speak as the user. At those kwak prints only a fixed notice and the text
+     waits for the next tool result. When in doubt, list the event. Never `post-tool`.
+   - `EnvSession` when the harness tells its MCP servers the session id in an environment variable.
+   - `MetaSession` when its tool calls carry `_meta.sessionId` and `_meta.threadId`.
+   - `Resume` when kwak can run a session in the background (spec 5.11). Leave it nil at first.
+   - `AgentKey` only when the session ids are not UUIDs whose last 16 hex digits are random.
+   - `Responder` when the harness takes a session id kwak picks before the run (DV-21): kwak's
+     default responder commands, with `{exe}` for its path.
+   - `Screen` for a default screener: one call of the model with no tools, no MCP server and no
+     plugin or hook.
+2. **`internal/setup`**: one entry in `installers`, with the steps `kwak setup <name>` prints, a
+   `--write` and `--remove` if kwak edits the harness's config, and a `kwak doctor` check.
+3. **`integrations/<name>/`**: the files the harness loads (hooks, an extension, an MCP entry),
+   like `integrations/codex/`.
+
+`TestEveryHarnessIsComplete` (`internal/harness`) and `TestEveryHarnessHasAnInstaller`
+(`internal/setup`) fail until both values are there. Nothing in the listener, the hook or the MCP
+server should change: if it seems to need an `if harness == ...`, add a field to `harness.Harness`
+instead, and fill it for every harness.
 
 ## Manual checks
 

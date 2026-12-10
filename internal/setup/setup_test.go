@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
@@ -110,7 +111,7 @@ func TestHooksDocShape(t *testing.T) {
 
 func TestWriteFresh(t *testing.T) {
 	home := codexHome(t)
-	e := env{codexHome: home, exe: exe, goos: "linux"}
+	e := env{home: home, exe: exe, goos: "linux"}
 	code, out, errOut := runSetup(t, e, "codex", "--write")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
@@ -165,7 +166,7 @@ func TestWriteMergesAndRemoves(t *testing.T) {
 	cfg, hooks := filepath.Join(home, "config.toml"), filepath.Join(home, "hooks.json")
 	write(t, hooks, userHooks)
 	write(t, cfg, userConfig)
-	e := env{codexHome: home, exe: exe, goos: "linux"}
+	e := env{home: home, exe: exe, goos: "linux"}
 	if code, _, errOut := runSetup(t, e, "codex", "--write"); code != 0 {
 		t.Fatal(errOut)
 	}
@@ -222,7 +223,7 @@ func TestWriteMergesAndRemoves(t *testing.T) {
 
 func TestRemoveDeletesFilesKwakMade(t *testing.T) {
 	home := codexHome(t)
-	e := env{codexHome: home, exe: exe, goos: "linux"}
+	e := env{home: home, exe: exe, goos: "linux"}
 	runSetup(t, e, "codex", "--write")
 	if code, _, errOut := runSetup(t, e, "codex", "--remove"); code != 0 {
 		t.Fatal(errOut)
@@ -233,7 +234,7 @@ func TestRemoveDeletesFilesKwakMade(t *testing.T) {
 		}
 	}
 	empty := codexHome(t)
-	if code, _, errOut := runSetup(t, env{codexHome: empty, exe: exe, goos: "linux"}, "codex", "--remove"); code != 0 {
+	if code, _, errOut := runSetup(t, env{home: empty, exe: exe, goos: "linux"}, "codex", "--remove"); code != 0 {
 		t.Fatal(errOut)
 	}
 	if exists(empty) {
@@ -244,10 +245,10 @@ func TestRemoveDeletesFilesKwakMade(t *testing.T) {
 func TestWriteChangedEntry(t *testing.T) {
 	home := codexHome(t)
 	cfg, hooks := filepath.Join(home, "config.toml"), filepath.Join(home, "hooks.json")
-	old := env{codexHome: home, exe: "/old/bin/kwak", goos: "linux"}
+	old := env{home: home, exe: "/old/bin/kwak", goos: "linux"}
 	runSetup(t, old, "codex", "--write")
 	write(t, hooks, strings.Replace(read(t, hooks), `"Stop": [`, `"Stop": [{"hooks":[{"type":"command","command":"say hi"}]},`, 1))
-	code, out, _ := runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write")
+	code, out, _ := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
 	if code != 0 || !strings.Contains(out, "Updated the kwak MCP server") || !strings.Contains(out, "Changed kwak hooks") ||
 		!strings.Contains(out, "Modified") || strings.Contains(out, "Added kwak hooks") {
 		t.Fatalf("exit %d:\n%s", code, out)
@@ -288,11 +289,11 @@ func TestForeignServer(t *testing.T) {
 		home := codexHome(t)
 		cfg := filepath.Join(home, "config.toml")
 		write(t, cfg, cfgText)
-		code, out, _ := runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write")
+		code, out, _ := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
 		if code != 0 || read(t, cfg) != cfgText || !strings.Contains(out, "left it alone") {
 			t.Errorf("%q: exit %d, file %q\n%s", cfgText, code, read(t, cfg), out)
 		}
-		_, out, _ = runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--remove")
+		_, out, _ = runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--remove")
 		if read(t, cfg) != cfgText || !strings.Contains(out, "remove it by hand") {
 			t.Errorf("%q: remove changed it\n%s", cfgText, out)
 		}
@@ -312,7 +313,7 @@ func TestBadFilesWriteNothing(t *testing.T) {
 		for f, data := range files {
 			write(t, filepath.Join(home, f), data)
 		}
-		code, _, errOut := runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write")
+		code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
 		if code != 1 || errOut == "" {
 			t.Errorf("%s: exit %d, stderr %q", name, code, errOut)
 		}
@@ -375,7 +376,7 @@ func TestUsage(t *testing.T) {
 func TestExeFlag(t *testing.T) {
 	const profile = "/home/u/.nix-profile/bin/kwak"
 	home := codexHome(t)
-	e := env{codexHome: home, exe: "/nix/store/abc-kwak/bin/kwak", goos: "linux"}
+	e := env{home: home, exe: "/nix/store/abc-kwak/bin/kwak", goos: "linux"}
 	for _, args := range [][]string{{"codex", "--write", "--exe", profile}, {"codex", "--exe=" + profile, "--write"}} {
 		if code, _, errOut := runSetup(t, e, args...); code != 0 {
 			t.Fatalf("%v: exit %d: %s", args, code, errOut)
@@ -564,7 +565,7 @@ func TestTrustInsideBlockSurvives(t *testing.T) {
 	home := codexHome(t)
 	cfg, hooks := filepath.Join(home, "config.toml"), filepath.Join(home, "hooks.json")
 	write(t, cfg, userConfig)
-	old := env{codexHome: home, exe: "/old/bin/kwak", goos: "linux"}
+	old := env{home: home, exe: "/old/bin/kwak", goos: "linux"}
 	if code, _, errOut := runSetup(t, old, "codex", "--write"); code != 0 {
 		t.Fatal(errOut)
 	}
@@ -583,7 +584,7 @@ func TestTrustInsideBlockSurvives(t *testing.T) {
 		t.Fatalf("same kwak rewrote config.toml (exit %d):\n%s\n%s", code, out, read(t, cfg))
 	}
 
-	code, out, _ = runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write")
+	code, out, _ = runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
 	got := read(t, cfg)
 	if code != 0 || !strings.Contains(out, "Updated the kwak MCP server") || strings.Contains(got, "/old/bin") {
 		t.Fatalf("exit %d:\n%s\n%s", code, out, got)
@@ -596,11 +597,11 @@ func TestTrustInsideBlockSurvives(t *testing.T) {
 		t.Fatalf("trust entries lost:\n%s", got)
 	}
 	again := got
-	if runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write"); read(t, cfg) != again {
+	if runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write"); read(t, cfg) != again {
 		t.Fatal("third run changed config.toml")
 	}
 
-	if code, _, errOut := runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--remove"); code != 0 {
+	if code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--remove"); code != 0 {
 		t.Fatal(errOut)
 	}
 	got = read(t, cfg)
@@ -612,7 +613,7 @@ func TestTrustInsideBlockSurvives(t *testing.T) {
 
 	edited := codexHome(t)
 	write(t, filepath.Join(edited, "config.toml"), markerBegin+"\nmodel = \"x\"\n[mcp_servers.kwak]\n"+markerEnd+"\n")
-	code, _, errOut := runSetup(t, env{codexHome: edited, exe: exe, goos: "linux"}, "codex", "--write")
+	code, _, errOut := runSetup(t, env{home: edited, exe: exe, goos: "linux"}, "codex", "--write")
 	if code != 1 || !strings.Contains(errOut, "fix it by hand") || exists(filepath.Join(edited, "hooks.json")) {
 		t.Fatalf("edited block: exit %d %q", code, errOut)
 	}
@@ -635,7 +636,7 @@ func TestInlineMCPServers(t *testing.T) {
 		home := codexHome(t)
 		cfg := filepath.Join(home, "config.toml")
 		write(t, cfg, c.cfg)
-		code, out, errOut := runSetup(t, env{codexHome: home, exe: exe, goos: "linux"}, "codex", "--write")
+		code, out, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
 		if code != c.code || !strings.Contains(out+errOut, c.out) {
 			t.Errorf("%q: exit %d\n%s%s", c.cfg, code, out, errOut)
 		}
@@ -666,7 +667,7 @@ func TestWriteFollowsSymlinks(t *testing.T) {
 		fi, err := os.Lstat(filepath.Join(home, f))
 		return err == nil && fi.Mode()&os.ModeSymlink != 0
 	}
-	e := env{codexHome: home, exe: exe, goos: "linux"}
+	e := env{home: home, exe: exe, goos: "linux"}
 	if code, _, errOut := runSetup(t, e, "codex", "--write"); code != 0 {
 		t.Fatal(errOut)
 	}
@@ -701,7 +702,7 @@ func TestWriteFollowsSymlinks(t *testing.T) {
 	dangling := codexHome(t)
 	os.MkdirAll(dangling, 0o700)
 	os.Symlink(filepath.Join(dir, "missing", "config.toml"), filepath.Join(dangling, "config.toml"))
-	code, _, errOut := runSetup(t, env{codexHome: dangling, exe: exe, goos: "linux"}, "codex", "--write")
+	code, _, errOut := runSetup(t, env{home: dangling, exe: exe, goos: "linux"}, "codex", "--write")
 	if code != 1 || !strings.Contains(errOut, "link kwak cannot follow") {
 		t.Fatalf("dangling link: exit %d %q", code, errOut)
 	}
@@ -713,22 +714,84 @@ func TestDevBuildCodexHome(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, ".codex")
 	for _, mode := range []string{"--write", "--remove"} {
-		code, _, errOut := runSetup(t, env{codexHome: home, exe: exe, goos: "linux", dev: true}, "codex", mode)
-		if code != 1 || !strings.Contains(errOut, "CODEX_HOME you set") {
+		code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux", dev: true}, "codex", mode)
+		if code != 1 || !strings.Contains(errOut, "a folder you name with --home or CODEX_HOME") {
 			t.Fatalf("%s: exit %d: %s", mode, code, errOut)
 		}
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("the default Codex home was touched: %v", err)
 	}
-	if code, out, _ := runSetup(t, env{codexHome: home, exe: exe, goos: "linux", dev: true}, "codex"); code != 0 || !strings.Contains(out, "[mcp_servers.kwak]") {
+	if code, out, _ := runSetup(t, env{home: home, exe: exe, goos: "linux", dev: true}, "codex"); code != 0 || !strings.Contains(out, "[mcp_servers.kwak]") {
 		t.Fatalf("print: exit %d: %s", code, out)
 	}
-	code, _, errOut := runSetup(t, env{codexHome: home, exe: exe, goos: "linux", dev: true, homeSet: true}, "codex", "--write")
+	code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux", dev: true, homeSet: true}, "codex", "--write")
 	if code != 0 {
 		t.Fatalf("explicit CODEX_HOME: exit %d: %s", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Every harness kwak runs in can be set up, and is checked by kwak doctor.
+func TestEveryHarnessHasAnInstaller(t *testing.T) {
+	for _, h := range harness.All {
+		in, ok := installers[h.Name]
+		if !ok || !Has(h.Name) {
+			t.Errorf("no installer for %s", h.Name)
+			continue
+		}
+		if in.usage == "" || in.steps == nil || in.doctor == nil || (in.write == nil) != (in.remove == nil) ||
+			(in.write == nil && in.refuse == "") {
+			t.Errorf("installer of %s is incomplete", h.Name)
+		}
+	}
+	if len(installers) != len(harness.All) {
+		t.Errorf("%d installers for %d harnesses", len(installers), len(harness.All))
+	}
+}
+
+// The Codex folder kwak setup writes: --home, else CODEX_HOME, else ~/.codex. A dev build takes
+// --home as a folder named on purpose.
+func TestSetupHomeOrder(t *testing.T) {
+	dir := t.TempDir()
+	flagHome, envHome, user := filepath.Join(dir, "flag"), filepath.Join(dir, "env"), filepath.Join(dir, "user")
+	for _, d := range []string{flagHome, envHome, filepath.Join(user, ".codex")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vars := map[string]string{"CODEX_HOME": envHome}
+	withEnv := func(k string) string { return vars[k] }
+	noEnv := func(string) string { return "" }
+	for _, c := range []struct {
+		name   string
+		getenv func(string) string
+		args   []string
+		want   string
+	}{
+		{"flag over variable", withEnv, []string{"codex", "--write", "--home", flagHome}, flagHome},
+		{"variable", withEnv, []string{"codex", "--write"}, envHome},
+		{"default", noEnv, []string{"codex", "--write"}, filepath.Join(user, ".codex")},
+	} {
+		code, _, errOut := runSetup(t, env{getenv: c.getenv, userHome: user, exe: exe, goos: "linux"}, c.args...)
+		if code != 0 || !exists(filepath.Join(c.want, "config.toml")) {
+			t.Errorf("%s: exit %d %s; no config.toml in %s", c.name, code, errOut, c.want)
+		}
+	}
+	devHome := filepath.Join(dir, "dev")
+	code, _, errOut := runSetup(t, env{getenv: noEnv, userHome: user, exe: exe, goos: "linux", dev: true},
+		"codex", "--write", "--home", devHome)
+	if code != 0 || !exists(filepath.Join(devHome, "config.toml")) {
+		t.Errorf("dev build with --home: exit %d %s", code, errOut)
+	}
+	if code, _, errOut := runSetup(t, env{exe: exe, goos: "linux"}, "codex", "--write", "--home", "rel/dir"); code != 2 ||
+		!strings.Contains(errOut, "not an absolute path") {
+		t.Errorf("relative --home: exit %d %s", code, errOut)
+	}
+	if code, _, errOut := runSetup(t, env{exe: exe, goos: "linux"}, "claude", "--home", flagHome); code != 2 ||
+		!strings.Contains(errOut, "only prints the steps") {
+		t.Errorf("claude --home: exit %d %s", code, errOut)
 	}
 }

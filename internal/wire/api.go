@@ -13,9 +13,11 @@ import (
 // Version is the kwak release. IPC messages carry it as "kwak".
 const Version = "0.1.0"
 
-// Harness names a supported agent harness.
+// Harness names an agent harness. To the registrar it is only a label (ValidHarness); what kwak
+// knows about each harness is in package harness.
 type Harness string
 
+// The harnesses this kwak supports.
 const (
 	HarnessClaude Harness = "claude"
 	HarnessCodex  Harness = "codex"
@@ -277,6 +279,10 @@ type HookRequest struct {
 	ToolName       string          `json:"tool_name"`
 	ToolInput      json.RawMessage `json:"tool_input"`
 	Chain          []proc.ID       `json:"chain"`
+	// Env holds the harness's folder variables that are set in its environment (harness
+	// FolderEnv), so a background run of the session finds the same folders (spec 5.11). Added
+	// 2026-12-10 (decision 50); an older listener ignores it.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // HookResponse is the listener's answer to a hook. Text is the rendered delivery, or on a Codex
@@ -454,6 +460,10 @@ type ReloadResponse struct {
 
 // OwnerName is the shape of an owner name. It has no dots.
 var OwnerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// HarnessName is the shape of a harness name. It has no dots, colons or bars, which separate
+// the parts of names and keys.
+var HarnessName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 
 // HelperName is the shape of a helper name.
 var HelperName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)

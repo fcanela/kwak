@@ -146,7 +146,7 @@ var tableSetup = map[string]func(f *fixture) string{
 		return ""
 	},
 	"agents: session id is not a UUID": seedOnly,
-	"agents: unknown harness":          seedOnly,
+	"agents: bad harness name":         seedOnly,
 	"agents: bad helper name":          seedOnly,
 	"agents: bad request_id":           seedOnly,
 	"agents: unknown field":            seedOnly,
@@ -172,7 +172,7 @@ var tableSetup = map[string]func(f *fixture) string{
 	"agents: all five names taken": func(f *fixture) string {
 		f.seed()
 		hex, _ := wire.SessionHex(wt.ClaudeSession)
-		for _, lp := range wire.Candidates(wt.Owner, wire.HarnessClaude, hex) {
+		for _, lp := range wire.Candidates(wt.Owner, hex) {
 			f.hs.addHuman(mx(lp))
 		}
 		return ""

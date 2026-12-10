@@ -1,6 +1,7 @@
 package listener
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -669,11 +671,26 @@ func (l *Listener) toolThread(ctx context.Context, s *session, req wire.ToolRequ
 	}
 	now := l.d.Clock.Now()
 	var shown []matrix.Event
+	withheld := 0
+	l.mu.Lock()
+	// A background run is never shown, in the text it gets back, what is held from it: the room's
+	// history knows nothing of the checks and the loop ceiling (5.15, 5.16).
+	if l.withheldFromRunLocked(s, *root, root.EventID) {
+		l.mu.Unlock()
+		return fail("kwak holds the first message of this thread from background runs")
+	}
 	for i := len(replies) - 1; i >= 0; i-- {
 		if c, ok := parseContent(replies[i].Content); ok && c.relType == relThread {
+			if l.withheldFromRunLocked(s, replies[i], root.EventID) {
+				withheld++
+				continue
+			}
 			shown = append(shown, replies[i])
 		}
 	}
+	l.mu.Unlock()
+	// Render first: the result must fit one IPC line, and only what it prints counts as shown.
+	text, shown := l.fitThread(root, shown, now, req.ID, withheld)
 	helper, _ := l.identity(s, "", req.MetaThread)
 	l.mu.Lock()
 	q := &s.Inbox
@@ -684,20 +701,89 @@ func (l *Listener) toolThread(ctx context.Context, s *session, req wire.ToolRequ
 	for _, r := range shown {
 		ids[r.EventID] = true
 	}
-	var keep []render.Item
+	var keep, removed []render.Item
 	for _, it := range q.Items {
-		if ids[it.EventID] {
+		// A background run does not consume what is held for the owner at the loop ceiling (5.15).
+		if ids[it.EventID] && !l.heldFromRunLocked(s, it) {
 			q.Delivered[it.EventID] = now
+			removed = append(removed, it)
 			continue
 		}
 		keep = append(keep, it)
 	}
 	if len(keep) != len(q.Items) {
 		q.Items = keep
+		// The result prints them, so they count as shown, as a hook's print does (5.14).
+		l.shownLocked(s, helper, removed)
 		l.saveLocked()
 	}
 	l.mu.Unlock()
-	return result{text: l.threadText(root, shown, now)}
+	return result{text: text}
+}
+
+// threadSlack is the room left for the response's own fields when the text is sized.
+const threadSlack = 4096
+
+// fitThread renders the thread so that its tool response fits one IPC line. When the whole thread
+// is too large it leaves out the oldest replies, says so in the text, and returns the replies it
+// printed: the question and the newest replies are the ones that matter.
+func (l *Listener) fitThread(root *matrix.Event, replies []matrix.Event, now time.Time, id int64, withheld int) (string, []matrix.Event) {
+	for skip := 0; ; skip++ {
+		text := l.threadText(root, replies[skip:], now)
+		if skip > 0 {
+			text += fmt.Sprintf("\n[%d older replies left out: this thread is too large for one result. "+
+				"Ask for fewer replies with limit.]", skip)
+		}
+		if withheld > 0 {
+			text += fmt.Sprintf("\n[%d messages withheld by kwak from this run: they are held for your user.]", withheld)
+		}
+		if skip == len(replies) || responseFits(wire.ToolResponse{V: wire.ProtocolVersion, ID: id, OK: true, Text: text}) {
+			return text, replies[skip:]
+		}
+	}
+}
+
+// withheldFromRunLocked reports whether the thread tool must leave ev out of what it returns to a
+// background run of s (an interactive session reads the whole thread): a message of a thread at the
+// loop ceiling that the run was not started for, one the incoming scan holds, one that waits for or
+// failed the incoming check, or one kwak has on record as held (5.15, 5.16). The thread's own question is
+// checked like a reply: a queued top-level mention is its own thread root.
+func (l *Listener) withheldFromRunLocked(s *session, ev matrix.Event, root string) bool {
+	if l.running[s.Key] == nil {
+		return false
+	}
+	if l.heldFromRunLocked(s, render.Item{EventID: ev.EventID, ThreadRoot: root, Reason: render.Mention}) {
+		return true
+	}
+	if c, ok := parseContent(ev.Content); ok && scanText(c.body) != "" {
+		return true
+	}
+	if l.st.Checking[ev.EventID] != nil {
+		return true
+	}
+	for _, r := range l.st.Rejected {
+		if r.Event == ev.EventID && r.Way == "incoming" {
+			return true
+		}
+	}
+	qs := []*queue{&s.Inbox}
+	for _, h := range s.Helpers {
+		qs = append(qs, &h.Inbox)
+	}
+	for _, q := range qs {
+		if q.has(heldID(ev.EventID)) {
+			return true
+		}
+	}
+	return false
+}
+
+// responseFits reports whether v is written as one IPC line, the way ipc.WriteLine encodes it.
+func responseFits(v any) bool {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v) == nil && b.Len()-1 <= ipc.MaxLine-threadSlack
 }
 
 func (l *Listener) threadText(root *matrix.Event, replies []matrix.Event, now time.Time) string {

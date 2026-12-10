@@ -531,6 +531,7 @@ type run struct {
 	ctx  context.Context // the run's context, ended by any stop
 	dir  string
 	argv []string
+	env  []string // the extra environment of the run, as the Runner got it
 	done chan error
 }
 
@@ -543,8 +544,8 @@ type fakeRunner struct {
 	stubborn bool
 }
 
-func (f *fakeRunner) Start(ctx context.Context, dir string, argv []string, log io.Writer) (func() error, error) {
-	r := &run{ctx: ctx, dir: dir, argv: argv, done: make(chan error, 1)}
+func (f *fakeRunner) Start(ctx context.Context, dir string, argv, env []string, log io.Writer) (func() error, error) {
+	r := &run{ctx: ctx, dir: dir, argv: argv, env: env, done: make(chan error, 1)}
 	f.mu.Lock()
 	f.runs = append(f.runs, r)
 	stubborn, onCancel := f.stubborn, f.onCancel

@@ -44,6 +44,9 @@ func TestMain(m *testing.M) {
 		wd, _ := os.Getwd()
 		fmt.Println(wd, os.Args[len(os.Args)-1])
 		os.Exit(0)
+	case "env":
+		fmt.Println("dir=" + os.Getenv("PI_CODING_AGENT_DIR") + " keep=" + os.Getenv("KWAK_CMD_TEST_KEEP"))
+		os.Exit(0)
 	case "sleep":
 		fmt.Println("ready", os.Getpid())
 		time.Sleep(time.Minute)
@@ -479,7 +482,7 @@ func TestExecRunner(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(childEnv, "pwd")
 	var log bytes.Buffer
-	wait, err := execRunner{}.Start(context.Background(), dir, []string{exe, "hello"}, &log)
+	wait, err := execRunner{}.Start(context.Background(), dir, []string{exe, "hello"}, nil, &log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,8 +495,40 @@ func TestExecRunner(t *testing.T) {
 		t.Errorf("child said %q, want %q", got, dir+" hello")
 	}
 
-	if _, err := (execRunner{}).Start(context.Background(), dir, nil, &log); err == nil {
+	if _, err := (execRunner{}).Start(context.Background(), dir, nil, nil, &log); err == nil {
 		t.Error("empty argv started")
+	}
+}
+
+// The run's environment is the listener's plus the entries it is given, and an entry replaces an
+// inherited value of the same name (Pi's PI_CODING_AGENT_DIR, spec 5.11). With none, the child
+// inherits as before.
+func TestExecRunnerEnv(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(childEnv, "env")
+	t.Setenv("KWAK_CMD_TEST_KEEP", "yes")
+	t.Setenv("PI_CODING_AGENT_DIR", "/inherited")
+	for _, c := range []struct {
+		env  []string
+		want string
+	}{
+		{nil, "dir=/inherited keep=yes"},
+		{[]string{"PI_CODING_AGENT_DIR=/from/session"}, "dir=/from/session keep=yes"},
+	} {
+		var log bytes.Buffer
+		wait, err := execRunner{}.Start(context.Background(), t.TempDir(), []string{exe}, c.env, &log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wait(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(log.String()); got != c.want {
+			t.Errorf("env %q: child saw %q, want %q", c.env, got, c.want)
+		}
 	}
 }
 
@@ -504,7 +539,7 @@ func TestExecRunnerCancelKills(t *testing.T) {
 	}
 	t.Setenv(childEnv, "sleep")
 	ctx, cancel := context.WithCancel(context.Background())
-	wait, err := execRunner{}.Start(ctx, t.TempDir(), []string{exe}, io.Discard)
+	wait, err := execRunner{}.Start(ctx, t.TempDir(), []string{exe}, nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

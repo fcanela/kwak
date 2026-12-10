@@ -182,11 +182,11 @@ func TestResumeTriggers(t *testing.T) {
 			codex := proc.ID{PID: 300, Start: 300}
 			e.procs.Line(codex, proc.ID{PID: 299, Start: 299})
 			e.child(e.child(codex, 310), 311)
-			e.start(311, "codex", cx1, "startup", dir)
-			key = sessionKey("codex", cx1)
+			e.start(311, c.harness, cx1, "startup", dir)
+			key = sessionKey(c.harness, cx1)
 			uid = e.waitAgent(key)
 			e.deliver(event("$root", uid, e.clk.Now(), text("q")))
-			e.hook(311, hookReq("codex", wire.EventSessionEnd, cx1, dir))
+			e.hook(311, hookReq(c.harness, wire.EventSessionEnd, cx1, dir))
 		}
 		switch c.reason {
 		case "reply":
@@ -476,5 +476,62 @@ func TestResumePerHourDefault(t *testing.T) {
 	e = newEnv(t, perHourOpt(7))
 	if got := e.l.resumePerHour(); got != 7 {
 		t.Fatalf("limit %d", got)
+	}
+}
+
+// A run that is already due checks the machine's resume setting once more right before it starts:
+// kwak config resume off during the debounce, or during the wait for the hourly limit, means no
+// run, for Claude and for Pi alike (A-004). The messages stay queued.
+func TestResumeRechecksTheSettingBeforeStarting(t *testing.T) {
+	for _, h := range []wire.Harness{wire.HarnessClaude, wire.HarnessPi} {
+		ended := func(e *env, p int, sid, root string) {
+			if h == wire.HarnessPi {
+				e.endedPi(p, sid, t.TempDir(), piAgentD, root)
+			} else {
+				e.endedClaude(p, sid, t.TempDir(), root)
+			}
+		}
+		newE := func(t *testing.T) *env {
+			e := newEnv(t)
+			e.editConf(func(c *MachineConfig) {
+				c.Resume, c.ResumeMax, c.ResumePerHour = []string{wire.ResumeReplies}, 5, 1
+				c.ResumeExe[wire.HarnessPi] = piExe
+				c.PiAgentDirs = []string{piAgentD}
+			})
+			e.connect()
+			return e
+		}
+		t.Run(string(h)+"/debounce", func(t *testing.T) {
+			e := newE(t)
+			ended(e, 100, sid1, "$root")
+			e.deliver(event("$r1", bob, e.clk.Now(), inThread(text("x"), "$root")))
+			e.setResume()
+			e.resumeNow()
+			if e.runner.count() != 0 {
+				t.Fatalf("%d runs although resume was turned off during the debounce", e.runner.count())
+			}
+		})
+		t.Run(string(h)+"/hourly wait", func(t *testing.T) {
+			e := newE(t)
+			ended(e, 100, sid1, "$rootA")
+			ended(e, 200, sid2, "$rootB")
+			e.deliver(event("$a", bob, e.clk.Now(), inThread(text("x"), "$rootA")))
+			e.deliver(event("$b", bob, e.clk.Now(), inThread(text("y"), "$rootB")))
+			e.resumeNow()
+			if e.runner.count() != 1 {
+				t.Fatalf("%d runs, the hourly limit is 1", e.runner.count())
+			}
+			e.setResume()
+			e.runner.mu.Lock()
+			r := e.runner.runs[0]
+			e.runner.mu.Unlock()
+			r.done <- nil
+			eventually(t, "the run to end", func() bool { return e.l.status(&client{pidOK: true}).ResumeActive == 0 })
+			e.clk.Advance(time.Hour + resumeDelay)
+			e.l.deadlines()
+			if e.runner.count() != 1 {
+				t.Fatalf("%d runs; the waiting run started although resume was turned off", e.runner.count())
+			}
+		})
 	}
 }

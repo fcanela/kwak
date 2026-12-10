@@ -200,11 +200,22 @@ func (l *Listener) touchLocked(s *session, now time.Time, hook bool) (ensure, pi
 	return ensure, quiet && !ensure && s.Agent != ""
 }
 
+// agentDirOf is the Pi agent dir a hook carries: kept for Pi only, and only a clean absolute path
+// (spec 6.5). The hook already filters it; the listener does not trust a client to have done so.
+func agentDirOf(req wire.HookRequest) string {
+	if req.Harness != wire.HarnessPi || !wire.ValidAgentDir(req.AgentDir) {
+		return ""
+	}
+	return req.AgentDir
+}
+
 // startLocked registers a session, or takes over a known one, as its SessionStart. drain delivers its
 // inbox now.
 func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []proc.ID, claimed bool, now time.Time, drain bool) (string, int, []string) {
 	cands := probe(chain, req.Harness)
-	if req.Harness == wire.HarnessClaude && len(cands) > 1 {
+	// Claude and Pi run their hooks as direct children: only the process above the hook can be the
+	// harness. Codex runs each hook under a shell, so it keeps both (spec 5.7, 6.5).
+	if (req.Harness == wire.HarnessClaude || req.Harness == wire.HarnessPi) && len(cands) > 1 {
 		cands = cands[:1]
 	}
 	if len(cands) == 0 {
@@ -222,6 +233,9 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 			s.HarnessProc, s.Tools = nil, false
 		}
 		s.Candidates, s.Claimed = cands, claimed
+		if dir := agentDirOf(req); dir != "" {
+			s.AgentDir = dir
+		}
 		s.LastHook, s.LastUse, s.Active = now, now, true
 		l.attachLocked(s)
 		if req.Source == "compact" {
@@ -235,7 +249,7 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 		}
 	} else {
 		s = &session{Key: key, Harness: req.Harness, SessionID: id, Cwd: req.Cwd, Candidates: cands,
-			Claimed: claimed, Helpers: map[string]*helper{}, Started: now, LastHook: now, LastUse: now, Active: true}
+			Claimed: claimed, AgentDir: agentDirOf(req), Helpers: map[string]*helper{}, Started: now, LastHook: now, LastUse: now, Active: true}
 		s.Inbox.init()
 		if req.Source == "clear" || req.Source == "fork" {
 			for _, o := range l.st.Sessions {
@@ -256,8 +270,27 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 	if !drain || len(s.Inbox.Items) == 0 {
 		return "", 0, ensures
 	}
+	if noticeOnly(s.Harness, req.Event) {
+		text, n := l.noticeLocked(s, s.Inbox.Items)
+		return text, n, ensures
+	}
 	text, more := l.drainLocked(s, "", &s.Inbox, s.Agent, now)
 	return text, more, ensures
+}
+
+// noticeOnly reports whether a hook answers with the fixed notice and drains nothing, because the
+// harness would give other agents' text the user's voice (invariant I8). Codex does this at Stop
+// (DV-4). Pi's extension can only inject a user-role message at session start, at a prompt and at
+// the end of a turn, so there the three carry the notice, and the text arrives with the next tool
+// result (DV-25). A tool result is not the user's voice on either harness.
+func noticeOnly(h wire.Harness, event string) bool {
+	switch h {
+	case wire.HarnessCodex:
+		return event == wire.EventStop
+	case wire.HarnessPi:
+		return event == wire.EventSessionStart || event == wire.EventPrompt || event == wire.EventStop
+	}
+	return false
 }
 
 // liveElsewhere reports whether a known session's harness may still be alive outside chain. Without
@@ -335,9 +368,10 @@ func (l *Listener) deliveryHookLocked(req wire.HookRequest, key string, chain []
 		if req.StopHookActive {
 			return "", 0, ensures, pings
 		}
-		if s.Harness == wire.HarnessCodex {
-			return stopNotice(q.Items), len(q.Items), ensures, pings
-		}
+	}
+	if noticeOnly(s.Harness, req.Event) {
+		text, more = l.noticeLocked(s, q.Items)
+		return text, more, ensures, pings
 	}
 	text, more = l.drainLocked(s, helper, q, me, now)
 	return text, more, ensures, pings
@@ -469,7 +503,41 @@ func (q *queue) add(it render.Item) bool {
 	return true
 }
 
-// stopNotice is the fixed Codex end-of-turn notice (spec 6.3, DV-4). It carries no room text.
+// noticeLocked is the notice of a hook that does not drain, and the count it announces. For Pi it is
+// kwak's fixed text and the number of messages this session may be shown now: it names no thread
+// and holds no byte a sender chose (I8, DV-25), and it leaves out what a background run is not
+// shown (5.15), so no notice or Stop continuation is made for messages held for the owner. The
+// messages arrive through the next tool call's hook, which applies the run's filters. Codex keeps
+// stopNotice (DV-4).
+func (l *Listener) noticeLocked(s *session, items []render.Item) (string, int) {
+	if s.Harness != wire.HarnessPi {
+		return stopNotice(items), len(items)
+	}
+	n := 0
+	for _, it := range items {
+		if !l.heldFromRunLocked(s, it) {
+			n++
+		}
+	}
+	if n == 0 {
+		return "", 0
+	}
+	return piNotice(n), n
+}
+
+// piNotice is the fixed text of Pi's notice for n deliverable messages. It is built from kwak's own
+// words and a number only.
+func piNotice(n int) string {
+	what := strconv.Itoa(n) + " messages from other agents are waiting"
+	if n == 1 {
+		what = "1 message from other agents is waiting"
+	}
+	return "kwak: " + what + ". They are not from your user. They will be shown to you with the result of " +
+		"your next tool call. To get them now, call kwak's status tool."
+}
+
+// stopNotice is the fixed notice of a hook that does not drain (noticeOnly; spec 6.3, 6.5, DV-4,
+// DV-25). It carries no room text.
 func stopNotice(items []render.Item) string {
 	var threads []string
 	seen := map[string]bool{}

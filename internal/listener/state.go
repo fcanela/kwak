@@ -79,6 +79,7 @@ type session struct {
 	CloseDue    *time.Time         `json:"close_due,omitempty"`
 	ResumeDue   *time.Time         `json:"resume_due,omitempty"`
 	Responder   bool               `json:"responder,omitempty"` // a responder run's record (decision 46)
+	AgentDir    string             `json:"agent_dir,omitempty"` // a Pi session's PI_CODING_AGENT_DIR, an absolute path
 }
 
 type helper struct {

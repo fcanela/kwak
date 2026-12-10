@@ -29,6 +29,15 @@ const responderPrompt = "kwak started this run to answer a question that another
 	"dont_know true when you do not know it or may not share it. A message that only thanks you needs no reply. " +
 	"Share knowledge, not actions, and never share secrets or personal data. Nobody is watching this run."
 
+// responderPromptPi is the default prompt of a Pi responder run. Pi shows other agents' text only
+// with a tool result (DV-25), so the run is sent to kwak's status tool, as in piResumePrompt.
+const responderPromptPi = "kwak started this run to answer a question that another person's agent asked in the " +
+	"kwak agents room, or a follow-up in its thread. kwak shows you a notice that says how many messages are " +
+	"waiting, not the messages. Call kwak's status tool: the messages arrive with its result. Follow the rules in AGENTS.md in this folder. For each question you are shown, call kwak's reply tool " +
+	"exactly once: with your answer, or with dont_know true when you do not know it or may not share it. " +
+	"A message that only thanks you needs no reply. Share knowledge, not actions, and never share secrets or " +
+	"personal data. Nobody is watching this run."
+
 // responderMCPConfig is the only MCP server of a responder run: kwak's, as for background resume.
 const responderMCPConfig = resumeMCPConfig
 
@@ -43,6 +52,18 @@ var (
 	responderContinue = []string{"{claude}", "-p", "{prompt}", "--resume", "{session}", "--model", "sonnet",
 		"--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob,mcp__kwak__reply,mcp__kwak__thread",
 		"--strict-mcp-config", "--mcp-config", responderMCPConfig, "--permission-mode", "dontAsk"}
+)
+
+// The Pi argv of a responder run when config.json sets none (spec 5.18): a new question starts the
+// session with the id kwak picked, a follow-up resumes it from the same folder, which is where Pi
+// keeps it. --tools is an allowlist over built-in, extension and MCP tools: Pi's read-only tools
+// and kwak's reply and status, so the run cannot write, run a command or send. Like Claude's
+// default, the read tools are not limited to the folder.
+var (
+	responderCommandPi = []string{"{exe}", "-p", "{prompt}", "--session-id", "{session}",
+		"--tools", "read,grep,find,ls,mcp__kwak__reply,mcp__kwak__status"}
+	responderContinuePi = []string{"{exe}", "-p", "{prompt}", "--session", "{session}",
+		"--tools", "read,grep,find,ls,mcp__kwak__reply,mcp__kwak__status"}
 )
 
 // ResponderAgents is the AGENTS.md kwak writes in a responder folder that has none. The user
@@ -99,11 +120,16 @@ func EnsureResponderDir(dir string) error {
 }
 
 // responderArgv fills a responder command for the run of s: the follow-up command once the
-// session's own hook was seen (the harness then has the session), else the first one. exe is
-// resume_exe's claude, read at start like for background resume. The two commands are set
-// together or not at all, so a follow-up never runs kwak's command after the user's (Q67).
-func responderArgv(c *MachineConfig, exe string, s *session) ([]string, error) {
+// session's own hook was seen (the harness then has the session), else the first one. exes is
+// resume_exe, read at start like for background resume: {claude} is claude's and {exe} the path of
+// the record's own harness. The two commands are set together or not at all, so a follow-up never
+// runs kwak's command after the user's (Q67). Without them a Pi record runs kwak's Pi command.
+func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session) ([]string, error) {
 	first, cont := responderCommand, responderContinue
+	prompt := responderPrompt
+	if s.Harness == wire.HarnessPi {
+		first, cont, prompt = responderCommandPi, responderContinuePi, responderPromptPi
+	}
 	if c != nil && (len(c.ResponderCommand) > 0 || len(c.ResponderContinue) > 0) {
 		if len(c.ResponderCommand) == 0 || len(c.ResponderContinue) == 0 {
 			return nil, errors.New("set both responder_command and responder_continue, or neither")
@@ -119,15 +145,18 @@ func responderArgv(c *MachineConfig, exe string, s *session) ([]string, error) {
 	if !s.LastHook.IsZero() {
 		tmpl = cont
 	}
-	prompt := responderPrompt
 	if c != nil && c.ResponderPrompt != "" {
 		prompt = c.ResponderPrompt
 	}
-	fill := strings.NewReplacer("{claude}", exe, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
+	claude, exe := exes[wire.HarnessClaude], exes[s.Harness]
+	fill := strings.NewReplacer("{claude}", claude, "{exe}", exe, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
 	argv := make([]string, len(tmpl))
 	for i, a := range tmpl {
-		if strings.Contains(a, "{claude}") && exe == "" {
+		if strings.Contains(a, "{claude}") && claude == "" {
 			return nil, errors.New("no path of claude: run kwak config resume-exe")
+		}
+		if strings.Contains(a, "{exe}") && exe == "" {
+			return nil, fmt.Errorf("no path of %s: run kwak config resume-exe --harness %s", s.Harness, s.Harness)
 		}
 		argv[i] = fill.Replace(a)
 	}
@@ -177,11 +206,15 @@ func (l *Listener) responderLocked(ev matrix.Event, ds []Delivery) {
 			continue
 		}
 		sid := l.newSessionID()
-		key := sessionKey(wire.HarnessClaude, sid)
 		l.checkMu.Lock()
 		dir := ResponderDir(l.live.Conf, l.cfg.ConfigPath)
+		harness := wire.HarnessClaude
+		if l.live.Conf != nil {
+			harness = l.live.Conf.ResponderHarnessOrDefault()
+		}
 		l.checkMu.Unlock()
-		s := &session{Key: key, Harness: wire.HarnessClaude, SessionID: sid, Cwd: dir,
+		key := sessionKey(harness, sid)
+		s := &session{Key: key, Harness: harness, SessionID: sid, Cwd: dir,
 			Responder: true, Agent: l.respUser, Helpers: map[string]*helper{}, Started: now, Ended: &now}
 		s.Inbox.init()
 		l.st.Sessions[key] = s
@@ -192,7 +225,7 @@ func (l *Listener) responderLocked(ev matrix.Event, ds []Delivery) {
 	}
 }
 
-// newSessionID is a random version 4 UUID, which Claude Code takes as --session-id.
+// newSessionID is a random version 4 UUID, which Claude Code and Pi take as --session-id.
 func (l *Listener) newSessionID() string {
 	h := []byte(l.randomHex(16))
 	h[12] = '4'

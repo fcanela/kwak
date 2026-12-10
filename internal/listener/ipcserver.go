@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -136,7 +137,11 @@ func (l *Listener) hello(c *client, m wire.MCPHello) {
 		delete(l.conns, c)
 	}
 	c.hello, c.harness, c.kwak = true, m.Harness, m.Kwak
-	if id, err := wire.ValidSessionID(m.EnvSession); err == nil {
+	// Only Claude Code names its session in an environment variable. A Pi or Codex hello carries
+	// none: an unrelated local client could otherwise claim a session it has no ancestry to.
+	// Every hello sets it afresh, so an earlier Claude hello cannot leave an ID behind for a later one.
+	c.env = ""
+	if id, err := wire.ValidSessionID(m.EnvSession); err == nil && m.Harness == wire.HarnessClaude {
 		c.env = id
 	}
 	c.hOK = len(ch) >= 2
@@ -318,8 +323,11 @@ func (l *Listener) inbox() wire.InboxResponse {
 			continue
 		}
 		cmd := "claude --resume " + s.SessionID
-		if s.Harness == wire.HarnessCodex {
+		switch s.Harness {
+		case wire.HarnessCodex:
 			cmd = "codex resume " + s.SessionID
+		case wire.HarnessPi:
+			cmd = piResumeCommand(s.SessionID, s.AgentDir, runtime.GOOS)
 		}
 		if s.Cwd != "" {
 			cmd += " (run it in " + s.Cwd + ")"
@@ -330,4 +338,29 @@ func (l *Listener) inbox() wire.InboxResponse {
 		})
 	}
 	return r
+}
+
+// piResumeCommand is the command that resumes a Pi session by hand, with its agent dir so a fresh
+// shell selects the same Pi environment (S4). It is written for the shell of goos: a POSIX
+// NAME=value prefix does not work in PowerShell or cmd, so Windows gets the PowerShell form.
+func piResumeCommand(sessionID, agentDir, goos string) string {
+	cmd := "pi --session " + sessionID
+	switch {
+	case agentDir == "":
+	case goos == "windows":
+		cmd = "$env:PI_CODING_AGENT_DIR='" + strings.ReplaceAll(agentDir, "'", "''") + "'; " + cmd
+	default:
+		cmd = "PI_CODING_AGENT_DIR=" + shellWord(agentDir) + " " + cmd
+	}
+	return cmd
+}
+
+// shellWord quotes s for a POSIX shell only when it has a character the shell would split or expand.
+func shellWord(s string) string {
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+=:,@%", r)) {
+			return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		}
+	}
+	return s
 }

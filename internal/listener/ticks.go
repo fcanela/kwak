@@ -191,6 +191,82 @@ const resumePrompt = "kwak resumed this session in the background because other 
 	"when you do not know it. A message that only answers your own question needs no reply. " +
 	"Your user is not watching this run."
 
+// piResumePrompt is the prompt of a Pi run (spec 5.11, 6.5). Pi shows other agents' text only with a
+// tool result (DV-25): the start notice is kwak's fixed text and a count, so the run must make a
+// kwak tool call, and the status tool is the harmless one. The result of that call carries the
+// messages the run may be shown, after the secrets and incoming checks and the loop ceiling. The
+// prompt never holds their text, and the run has no tool that reads a whole thread.
+const piResumePrompt = "kwak resumed this session in the background because other agents wrote to it. " +
+	"kwak shows you a notice that says how many messages are waiting, not the messages. Call kwak's status tool: " +
+	"the waiting messages arrive with its result. " +
+	"For each question you are shown, call kwak's reply tool once: " +
+	"with your answer, using what you already know from this conversation, or with dont_know true " +
+	"when you do not know it. A message that only answers your own question needs no reply. " +
+	"Your user is not watching this run."
+
+// piResumeTools is the whole tool list of a Pi run: --tools filters built-in, extension and MCP
+// tools, so nothing else is declared to the model (D6, measured on Pi 1.6.0). It has no thread
+// tool: messages reach the run only through the hook's drain, which applies the run's filters.
+const piResumeTools = "mcp__kwak__send,mcp__kwak__reply,mcp__kwak__status"
+
+// PiResumeTools is piResumeTools for the real-Pi test (test/pi), which runs pi with this exact fence.
+const PiResumeTools = piResumeTools
+
+// piResumeArgv is the Pi argv of 5.11: the prompt right after -p, then --session with the id, which
+// Pi finds only from the session's own cwd, and the tool allowlist. No -ne: the user's environment
+// may need extensions for its model provider (D6).
+func piResumeArgv(exe, sessionID string) []string {
+	return []string{exe, "-p", piResumePrompt, "--session", sessionID, "--tools", piResumeTools}
+}
+
+// setupEnvPiDir is the variable that names a Pi agent dir.
+const setupEnvPiDir = "PI_CODING_AGENT_DIR"
+
+// piEnv is the environment a Pi run adds to the listener's, or why the run must not start. A resumed
+// session uses PI_CODING_AGENT_DIR from the agent dir its hook reported (the listener runs under
+// systemd and has not the user's shell, D5), but only one the owner approved (wire.PiDirApproved):
+// the hook is open to any process of the user's account, and a Pi agent dir loads extensions that
+// run unattended with the listener's rights. An unapproved dir stops the run; it never falls back to
+// another environment, which would lose the session. A session with no dir, and a responder run
+// (which has no Pi session of the owner's), use the machine's pi_agent_dir, else nothing, so the run
+// inherits. A relative value is ignored: the listener has no shell to resolve it. When the run would
+// inherit a relative PI_CODING_AGENT_DIR of the listener's own, it does not start: the child would
+// resolve it in the session's cwd, which a hook reports.
+func piEnv(s *session, c *MachineConfig) (env []string, why string) {
+	if s.Harness != wire.HarnessPi {
+		return nil, ""
+	}
+	dir := ""
+	if !s.Responder && s.AgentDir != "" {
+		if c == nil || !c.PiDirApproved(s.AgentDir) {
+			return nil, "the Pi agent dir " + s.AgentDir + " of this session is not approved for background runs; " +
+				"approve it with kwak setup pi --write (in that environment) or kwak config pi-agent-dir " + s.AgentDir
+		}
+		dir = s.AgentDir
+	}
+	if dir == "" && c != nil {
+		dir = c.PiAgentDir
+	}
+	// The value is the owner's own file, so an unclean path is cleaned; what is still not an absolute
+	// path of this OS (wire.ValidAgentDir) is ignored.
+	if !filepath.IsAbs(dir) || !wire.ValidAgentDir(filepath.Clean(dir)) {
+		// Nothing is set for the child, so it inherits the listener's own value. A relative one would be
+		// resolved against the session's cwd, which a hook reports and the owner never approved.
+		if v := os.Getenv(setupEnvPiDir); v != "" && (!filepath.IsAbs(v) || !wire.ValidAgentDir(filepath.Clean(v))) {
+			return nil, "the listener's own " + setupEnvPiDir + " is " + strconv.Quote(v) + ", not an absolute path, and a Pi run would " +
+				"resolve it in the session's folder; set it to an absolute path for the listener, or set pi_agent_dir " +
+				"with kwak config pi-agent-dir"
+		}
+		return nil, ""
+	}
+	dir = filepath.Clean(dir)
+	return []string{"PI_CODING_AGENT_DIR=" + dir}, ""
+}
+
+// resumable reports whether sessions of h are resumed in the background: Claude Code and Pi. Codex
+// stays off until manual check M5b passes (DV-14).
+func resumable(h wire.Harness) bool { return h == wire.HarnessClaude || h == wire.HarnessPi }
+
 // resumeStrictMCP picks the run's tool fence (spec 5.11). true: only a kwak MCP server, whose tools
 // are then named mcp__kwak__*. false is the fallback if a live run refuses those tools: the
 // plugin's servers stay and dontAsk alone denies every tool not allowed.
@@ -216,10 +292,11 @@ func resumeArgv(exe, sessionID string, strict bool) []string {
 // lands for an ended session with no tools connection (decision 44): replies is a reply in a thread
 // this session rooted (ownThread, whatever Route ranked it) or YourThread; mentions is a mention
 // anywhere else. The triggers are the ones read last from config.json (readLive): before each
-// routed batch, when an incoming check ends, and by kwak status. Codex sessions are skipped (DV-14).
+// routed batch, when an incoming check ends, and by kwak status. Claude Code and Pi sessions are
+// resumed; Codex sessions are skipped (DV-14).
 // A responder record runs for every message it gets while the responder is on (5.18).
 func (l *Listener) resumeTriggerLocked(s *session, r render.Reason, ownThread bool) {
-	if s.Ended == nil || s.Tools || s.Harness != wire.HarnessClaude || s.ResumeDue != nil {
+	if s.Ended == nil || s.Tools || !resumable(s.Harness) || s.ResumeDue != nil {
 		return
 	}
 	l.checkMu.Lock()
@@ -287,6 +364,26 @@ func waitingLocked(s *session) (items []fedItem, threads []string) {
 	return items, threads
 }
 
+// servedByAnotherSessionLocked reports whether the harness process s names is alive and bound to
+// another session that has not ended: a /new or /clear moved that process on to a new session.
+func (l *Listener) servedByAnotherSessionLocked(s *session) bool {
+	ids := s.Candidates
+	if s.HarnessProc != nil {
+		ids = []proc.ID{*s.HarnessProc}
+	}
+	for _, o := range l.st.Sessions {
+		if o == s || o.Ended != nil || o.Harness != s.Harness {
+			continue
+		}
+		for _, id := range ids {
+			if proc.Alive(l.d.Procs, id) && l.sameProcess(o, []proc.ID{id}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // startResume starts the background run of a session, or the run of a responder record (5.18),
 // which differs only in its command, folder and time limit.
 func (l *Listener) startResume(key string) {
@@ -303,7 +400,7 @@ func (l *Listener) startResume(key string) {
 	if c := l.conf.Load(); c != nil {
 		max = c.ResumeMax
 	}
-	argv, limit, why := l.runPlan(s, live.Conf)
+	argv, env, limit, why := l.runPlan(s, live.Conf)
 	hex, err := wire.SessionHex(s.SessionID)
 	waiting, threads := waitingLocked(s)
 	retry := func() {
@@ -312,12 +409,25 @@ func (l *Listener) startResume(key string) {
 		l.mu.Unlock()
 	}
 	switch {
-	case s.Ended == nil || s.Tools || s.Harness != wire.HarnessClaude || s.waiting() == 0 || err != nil:
+	case s.Ended == nil || s.Tools || !resumable(s.Harness) || s.waiting() == 0 || err != nil:
 		l.mu.Unlock()
 		return
 	case s.Responder && !live.Responder:
 		// Turned off: its messages wait; nothing runs until it is on again and more come.
 		l.mu.Unlock()
+		return
+	case !s.Responder && len(live.Resume) == 0:
+		// The owner turned background resume off since the run was scheduled (during the debounce
+		// or a wait for a slot or the hourly limit): its messages wait, and nothing starts.
+		l.mu.Unlock()
+		l.log.Info("background resume skipped", "session", key, "why", "resume is off")
+		return
+	case !s.Responder && l.servedByAnotherSessionLocked(s):
+		// The harness process the record names is alive and now serves another session (Pi after
+		// /new, Claude after /clear). The run's own SessionStart would be refused for that
+		// (liveElsewhere) after it took a slot and a loop turn, so it does not start. The messages wait.
+		l.mu.Unlock()
+		l.log.Info("background resume skipped", "session", key, "why", "its harness process now serves another session")
 		return
 	case l.d.Runner == nil || why != "" || s.Cwd == "":
 		l.mu.Unlock()
@@ -393,7 +503,7 @@ func (l *Listener) startResume(key string) {
 		done()
 		return
 	}
-	wait, err := l.d.Runner.Start(ctx, cwd, argv, logf)
+	wait, err := l.d.Runner.Start(ctx, cwd, argv, env, logf)
 	if err != nil {
 		logf.Close()
 		done()
@@ -440,35 +550,50 @@ func (l *Listener) startResume(key string) {
 	})
 }
 
-// runPlan is the argv and the time limit of the next run of s, or why it cannot run. c is
-// config.json as read now; resume_exe is read at start and at reload, as before decision 46.
-func (l *Listener) runPlan(s *session, c *MachineConfig) (argv []string, limit time.Duration, why string) {
-	exe := ""
+// runPlan is the argv, the extra environment and the time limit of the next run of s, or why it
+// cannot run. c is config.json as read now; resume_exe is read at start and at reload, as before
+// decision 46.
+func (l *Listener) runPlan(s *session, c *MachineConfig) (argv, env []string, limit time.Duration, why string) {
+	var exes map[wire.Harness]string
 	if at := l.conf.Load(); at != nil {
-		exe = at.ResumeExe[wire.HarnessClaude]
+		exes = at.ResumeExe
+	}
+	exe := exes[wire.HarnessClaude]
+	if s.Harness == wire.HarnessPi {
+		exe = exes[wire.HarnessPi]
 	}
 	if c == nil {
 		c = l.conf.Load()
 	}
 	if s.Responder {
-		argv, err := responderArgv(c, exe, s)
+		argv, err := responderArgv(c, exes, s)
 		if err != nil {
-			return nil, 0, err.Error()
+			return nil, nil, 0, err.Error()
 		}
 		t := ""
 		if c != nil {
 			t = c.ResponderTimeout
 		}
-		return argv, wire.RunTimeout(t), ""
+		env, why := piEnv(s, c)
+		return argv, env, wire.RunTimeout(t), why
 	}
 	if exe == "" || !filepath.IsAbs(exe) {
-		return nil, 0, "no resume-exe"
+		return nil, nil, 0, "no resume-exe"
 	}
 	t := ""
 	if c != nil {
 		t = c.ResumeTimeout
 	}
-	return resumeArgv(exe, s.SessionID, resumeStrictMCP), wire.RunTimeout(t), ""
+	if s.Harness == wire.HarnessPi {
+		// Pi finds a session by id only from the folder it ran in; from another folder it asks to
+		// fork and exits 0 having run nothing, which would look like a clean run (measured, Pi 1.6.0).
+		if s.Cwd == "" || !l.cfg.CheckDir(s.Cwd) {
+			return nil, nil, 0, "the session's cwd is empty or gone, and pi resumes a session only from its own cwd"
+		}
+		env, why := piEnv(s, c)
+		return piResumeArgv(exe, s.SessionID), env, wire.RunTimeout(t), why
+	}
+	return resumeArgv(exe, s.SessionID, resumeStrictMCP), nil, wire.RunTimeout(t), ""
 }
 
 // resumePerHour is the most background runs this machine starts in any 60 minutes (decision 38).

@@ -60,9 +60,10 @@ type Matrix interface {
 }
 
 // Runner starts a background resume or a responder run; os/exec in production. Cancelling ctx
-// kills the run.
+// kills the run. env is "NAME=value" entries added to the listener's own environment, where they
+// replace an inherited value of the same name; nil adds nothing (spec 5.11, Pi's agent dir).
 type Runner interface {
-	Start(ctx context.Context, dir string, argv []string, log io.Writer) (wait func() error, err error)
+	Start(ctx context.Context, dir string, argv, env []string, log io.Writer) (wait func() error, err error)
 }
 
 // Clock gives wall-clock time and timers. Deadlines are wall-clock times in state.json.

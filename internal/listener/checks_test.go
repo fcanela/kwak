@@ -158,7 +158,7 @@ func TestIncomingSecretHeld(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	body := items[0].Body
-	for _, want := range []string{"agent.bob.0718a1b2c3d4e5f6", "thread $root", "a GitHub token", "kwak thread tool"} {
+	for _, want := range []string{"agent.bob.0718a1b2c3d4e5f6", "thread $root", "a GitHub token", "Your user can read it in the thread"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("notice %q lacks %q", body, want)
 		}
@@ -189,6 +189,10 @@ func TestIncomingHeldGetsBlockedReaction(t *testing.T) {
 	out := e.prompt(100, sid1, cwd).Text
 	if !strings.Contains(out, "kwak held a message from") || strings.Contains(out, "aB3d") {
 		t.Fatalf("delivery %q", out)
+	}
+	// A background run is never shown a held message by any tool, so the notice does not promise one (A-015).
+	if strings.Contains(out, "thread tool can still show it") || !strings.Contains(out, "Your user can read it in the thread") {
+		t.Fatalf("hold notice %q", out)
 	}
 }
 

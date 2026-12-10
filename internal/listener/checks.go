@@ -72,7 +72,7 @@ func (l *Listener) checkPaths() (outgoing, incoming string) {
 // heldText is the notice a session gets for a message a check held. It never repeats the message.
 func heldText(sender, thread, reason string) string {
 	return "kwak held a message from " + sender + " in thread " + thread + " and did not show it to you. Reason: " +
-		reason + ". The kwak thread tool can still show it; it is not from your user."
+		reason + ". Your user can read it in the thread; it is not from your user."
 }
 
 // heldID is the id of the hold notice for message id.

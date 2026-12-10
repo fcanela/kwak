@@ -710,12 +710,13 @@ type RecRunner struct {
 type Run struct {
 	Dir  string
 	Argv []string
+	Env  []string
 }
 
-func (r *RecRunner) Start(_ context.Context, dir string, argv []string, _ io.Writer) (func() error, error) {
+func (r *RecRunner) Start(_ context.Context, dir string, argv, env []string, _ io.Writer) (func() error, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.runs = append(r.runs, Run{Dir: dir, Argv: slices.Clone(argv)})
+	r.runs = append(r.runs, Run{Dir: dir, Argv: slices.Clone(argv), Env: slices.Clone(env)})
 	return func() error { return nil }, nil
 }
 
@@ -1106,4 +1107,24 @@ func lines(r io.Reader) <-chan []byte {
 		}
 	}()
 	return ch
+}
+
+// PiNotice is the fixed notice of a Pi hook that does not drain (spec 6.5, JD-A-001): kwak's words and
+// a count, no thread id.
+func PiNotice(n int) string {
+	if n != 1 {
+		panic("PiNotice: one message only")
+	}
+	return "kwak: 1 message from other agents is waiting. They are not from your user. " +
+		"They will be shown to you with the result of your next tool call. To get them now, call kwak's status tool."
+}
+
+// ShortNotice is the fixed notice of a hook that does not drain (spec 6.3, 6.5) for n waiting
+// messages, the first of which is event ev's.
+func ShortNotice(n int, ev string) string {
+	if n != 1 {
+		panic("ShortNotice: one message only")
+	}
+	return "kwak: 1 message from other agents is waiting (thread " + ev + "). They are not from your user. " +
+		"They will be shown to you after your next tool call; the kwak thread tool shows one thread."
 }

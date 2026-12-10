@@ -235,7 +235,7 @@ func startMCP(kwak string, h wire.Harness, env []string, extra map[string]string
 
 // ---- the test side ----
 
-// FakeHarness is one harness session, a Claude Code or Codex process as kwak sees it: a process
+// FakeHarness is one harness session, a Claude Code, Codex or Pi process as kwak sees it: a process
 // with its own parent that runs `kwak hook` per event and one long-lived `kwak mcp`.
 type FakeHarness struct {
 	Owner     *Owner
@@ -259,11 +259,11 @@ type FakeHarness struct {
 }
 
 // NewHarness starts a fake harness for owner, with a fresh session id (UUIDv4 for Claude, UUIDv7
-// for Codex) and a fresh cwd. It neither runs SessionStart nor starts MCP; Begin does both.
+// for Codex and Pi) and a fresh cwd. It neither runs SessionStart nor starts MCP; Begin does both.
 func (o *Owner) NewHarness(t *testing.T, h wire.Harness) *FakeHarness {
 	t.Helper()
 	id := UUIDv4()
-	if h == wire.HarnessCodex {
+	if h == wire.HarnessCodex || h == wire.HarnessPi {
 		id = UUIDv7()
 	}
 	cwd, err := os.MkdirTemp("", "cwd-")
@@ -374,6 +374,10 @@ func (f *FakeHarness) Stdin(event string, fields map[string]any) []byte {
 	if f.Harness == wire.HarnessCodex {
 		m["model"] = "gpt-5-codex"
 		m["permission_mode"] = "default"
+	}
+	if f.Harness == wire.HarnessPi {
+		// Pi's extension sends the Claude shape plus the agent dir (D1, D5).
+		m["agent_dir"] = "/home/u/.pi/agent"
 	}
 	switch event {
 	case wire.EventSessionStart:

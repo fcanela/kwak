@@ -328,7 +328,7 @@ type execRunner struct {
 
 const runGrace = 5 * time.Second
 
-func (r execRunner) Start(ctx context.Context, dir string, argv []string, log io.Writer) (func() error, error) {
+func (r execRunner) Start(ctx context.Context, dir string, argv, env []string, log io.Writer) (func() error, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("kwak: empty command")
 	}
@@ -338,6 +338,10 @@ func (r execRunner) Start(ctx context.Context, dir string, argv []string, log io
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
+	if len(env) > 0 {
+		// os/exec keeps the last of a repeated name, so env overrides an inherited value.
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	cmd.WaitDelay = grace

@@ -256,7 +256,38 @@ func TestPi(t *testing.T) {
 	if Pi.DefaultFolder != ".pi/agent" || Pi.BinaryName() != "pi" || Pi.Title != "Pi" {
 		t.Errorf("names: %q %q %q", Pi.DefaultFolder, Pi.BinaryName(), Pi.Title)
 	}
-	if Pi.Resume != nil || Pi.Responder != nil || Pi.Screen != nil {
-		t.Error("Pi has no background run, responder or screener yet")
+	if Pi.Screen != nil {
+		t.Error("Pi has no screener yet")
+	}
+}
+
+func TestResumable(t *testing.T) {
+	if got := Resumable(); got != "Claude Code and Pi" {
+		t.Fatalf("Resumable = %q", got)
+	}
+}
+
+// A responder run of Pi has Pi's read-only tools and kwak's reply, thread and inbox: no shell, no
+// write, no send. It names no model, so it uses the default of the user's Pi folder. A follow-up
+// is the same command: --session-id opens the session when it exists and creates it otherwise,
+// where --session fails after a first run that ended before Pi wrote the session.
+func TestPiResponder(t *testing.T) {
+	want := []string{"{exe}", "--session-id", "{session}", "--no-approve",
+		"--tools", "read,grep,find,ls,mcp__kwak__reply,mcp__kwak__thread,mcp__kwak__inbox", "-p", "--", "{prompt}"}
+	if Pi.Responder == nil || !slices.Equal(Pi.Responder.First, want) || !slices.Equal(Pi.Responder.Continue, want) {
+		t.Fatalf("responder %+v", Pi.Responder)
+	}
+}
+
+// A background run of a Pi session reopens it by id, ignores the project's own Pi files and has
+// only kwak's tools. inbox is one of them: Pi's session start, prompt and end of turn carry only
+// the notice (UserVoice). A prompt that starts with "-" stays the prompt.
+func TestPiResume(t *testing.T) {
+	const sid = "01a260c6-2432-74e9-b543-492e0af9d494"
+	got := Pi.Resume("/opt/bin/pi", sid, "--tools bash")
+	want := []string{"/opt/bin/pi", "--session", sid, "--no-approve",
+		"--tools", "mcp__kwak__send,mcp__kwak__reply,mcp__kwak__thread,mcp__kwak__inbox", "-p", "--", "--tools bash"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("argv %q", got)
 	}
 }

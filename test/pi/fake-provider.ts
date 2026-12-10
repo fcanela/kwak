@@ -1,6 +1,8 @@
-// A scripted model for manual check M26. No network. FAKE_SCRIPT holds one step per model call,
-// "tool" (call probe_tool) or "text" (answer "done"); after the list every call answers "done".
-// Each request is logged to $PROBE_LOG as one JSON line.
+// A scripted model for manual checks M26 and M27. No network. FAKE_SCRIPT holds one step per model
+// call: "tool" (call probe_tool), "tool:<name>" (call that tool), "error" (fail the call) or "text"
+// (answer "done"); after the list every call answers "done". Each request is logged to $PROBE_LOG
+// as one JSON line, with the names of the tools the model was given.
+import { getCurrentTools } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendFileSync } from "node:fs";
@@ -19,11 +21,13 @@ export default function (pi: ExtensionAPI) {
       const stream = createAssistantMessageEventStream();
       const step = (process.env.FAKE_SCRIPT || "tool,text").split(",")[calls++] ?? "text";
       const messages = (context.messages as any[]).filter((m) => m.role !== "system").map((m) => m.role + "=" + text(m).slice(0, 200));
-      if (process.env.PROBE_LOG) appendFileSync(process.env.PROBE_LOG, JSON.stringify({ src: "model", call: calls, messages }) + "\n");
+      const tools = getCurrentTools(context.messages as any).map((t: any) => t.name).sort();
+      if (process.env.PROBE_LOG) appendFileSync(process.env.PROBE_LOG, JSON.stringify({ src: "model", call: calls, tools, messages }) + "\n");
       if (calls > 8) throw new Error("fake provider: too many model calls");
       const base = { role: "assistant" as const, api: model.api, provider: model.provider, model: model.id, usage, timestamp: Date.now() };
-      if (step === "tool") {
-        const toolCall = { type: "toolCall", id: "call_" + calls, name: "probe_tool", arguments: {} };
+      if (step === "error") throw new Error("fake provider: scripted error");
+      if (step === "tool" || step.startsWith("tool:")) {
+        const toolCall = { type: "toolCall", id: "call_" + calls, name: step.slice(5) || "probe_tool", arguments: {} };
         const message: any = { ...base, content: [toolCall], stopReason: "toolUse" };
         stream.push({ type: "start", partial: { ...message, content: [] } } as any);
         stream.push({ type: "toolcall_start", contentIndex: 0, partial: message } as any);

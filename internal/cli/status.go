@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/wire"
 )
 
@@ -107,8 +108,8 @@ func printStatus(w io.Writer, st wire.StatusResponse) {
 		fmt.Fprintf(w, "Owner settings: question timeout %s\n", st.Settings.QuestionTimeout)
 	}
 	if st.Resume != "" {
-		fmt.Fprintf(w, "Background resume on this machine: %s (Claude Code sessions only); %d runs, %d running\n",
-			st.Resume, st.ResumeRuns, st.ResumeActive)
+		fmt.Fprintf(w, "Background resume on this machine: %s (%s sessions only); %d runs, %d running\n",
+			st.Resume, harness.Resumable(), st.ResumeRuns, st.ResumeActive)
 	}
 	if st.Responder != "" {
 		line := "Responder on this machine: " + st.Responder

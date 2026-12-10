@@ -1,6 +1,6 @@
 # Manual harness checks
 
-These are the checks of spec section 10.6 (M1 to M26, and M5b), written as steps, plus one check
+These are the checks of spec section 10.6 (M1 to M27, and M5b), written as steps, plus one check
 that Codex sends `source` on SessionStart (S1). They need a real Claude Code, Codex or Pi, so most of
 them are **billed** model runs. Run them only with the maintainer's go-ahead.
 
@@ -655,6 +655,53 @@ cat "$T/log"
    is dropped, so the turn is not continued and the model never sees it.
 6. `kwak setup pi --remove --home "$T/pi"`, then `rm -rf "$T"`. Pass: `$T/pi/extensions/kwak.ts`
    and `$T/pi/mcp.json` are gone before the `rm`.
+
+## M27. Background runs of Pi: the fence, the session and the project's own files (not billable, needs `pi` and `node` on the PATH)
+
+Spec 5.11 and 5.18, decision 52. The model is scripted as in M26, and the stand-in for `kwak` is
+also its MCP server (`test/pi/mcp.mjs`, with the names of kwak's tools), so no listener is needed.
+The commands below are the ones kwak runs, typed by hand. Measured on Pi 1.9.0.
+
+```sh
+T="$(mktemp -d)"; R="$PWD/test/pi"
+kwak setup pi --write --home "$T/pi" --exe "$R/kwak"
+mkdir -p "$T/work/.pi/extensions" "$T/other" "$T/answers"
+cp "$R/project-ext.ts" "$T/work/.pi/extensions/"
+echo "{\"mcpServers\":{\"project\":{\"command\":\"$R/kwak\",\"args\":[\"mcp\"],\"exposure\":\"direct\"}}}" > "$T/work/.pi/mcp.json"
+echo "{\"$T/work\": true}" > "$T/pi/trust.json"     # the user trusted the project
+FENCE=mcp__kwak__send,mcp__kwak__reply,mcp__kwak__thread,mcp__kwak__inbox
+(cd "$T/work" && "$R/run.sh" "$T/pi" "$T/log0" -- -p hello)
+S="$(grep -o '"session_id":"[^"]*"' "$T/log0" | head -1 | cut -d'"' -f4)"
+```
+
+1. The session an owner would have. Pass: `$T/log0` has a line `{"src":"project"}` (Pi loaded the
+   project's extension), and the `tools` of model call 1 hold `bash`, `probe_tool`, six
+   `mcp__kwak__` tools and six `mcp__project__` tools (the project's MCP server). `$S` is a session id.
+2. The background resume:
+   `(cd "$T/work" && "$R/run.sh" "$T/pi" "$T/log1" FAKE_SCRIPT=tool:bash,tool:mcp__kwak__inbox,text -- --session "$S" --no-approve --tools "$FENCE" -p -- go)`.
+   Pass: `done` and `exit 0`. `$T/log1` has no `"src":"project"` line. Every model call has exactly the
+   tools `mcp__kwak__inbox`, `mcp__kwak__reply`, `mcp__kwak__send`, `mcp__kwak__thread`, and none
+   of the project's server. The
+   `session-start` hook has `"source":"resume"` and the id `$S`, and model call 1 still holds
+   `user=hello` of step 1. Call 2 ends with `toolResult=Tool bash not found`. Call 3 ends with
+   `toolResult=inbox ok|KWAK_post-tool`: the messages come in the tool result.
+3. From another folder: the same command with `cd "$T/other"` and `"$T/log2"`. Pass: Pi prints
+   "Session found in different project", `$T/log2` is empty (no hook, no model call) and the folder
+   of `other` under `$T/pi/sessions` holds no session file.
+4. A run that fails: the command of step 2 with `"$T/log3" FAKE_SCRIPT=error,error`. Pass: `exit 1`:
+   a model that fails ends the run with an error, which is what kwak reads at its end.
+5. The responder, twice with the same command but for the prompt:
+   `(cd "$T/answers" && "$R/run.sh" "$T/pi" "$T/log4" FAKE_SCRIPT=tool:mcp__kwak__inbox,tool:mcp__kwak__reply,text -- --session-id 11111111-2222-4333-8444-555555555555 --no-approve --tools read,grep,find,ls,mcp__kwak__reply,mcp__kwak__thread,mcp__kwak__inbox -p -- first)`,
+   then again with `"$T/log5"` and `again` in place of `first`. Pass, first run: a warning that the session is created, `done`,
+   `exit 0`; the hooks carry that id and `"source":"startup"`; the tools are exactly `find`,
+   `grep`, `ls`, `read`, `mcp__kwak__inbox`, `mcp__kwak__reply`, `mcp__kwak__thread`; the log has
+   `{"src":"mcp","tool":"inbox"}` and `{"src":"mcp","tool":"reply"}`. Pass, second run: no warning,
+   `"source":"resume"`, model call 1 holds `user=first` of the first run, and
+   `$T/pi/sessions/*answers*/` still holds one file.
+6. `kwak setup pi --remove --home "$T/pi"`, then `rm -rf "$T"`.
+
+Not covered here, and billable: a run with a real model against a real listener, as M3 and M19 do
+for Claude Code, with `kwak config resume-exe --harness pi`.
 
 ## Afterwards
 

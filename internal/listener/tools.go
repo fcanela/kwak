@@ -82,8 +82,8 @@ func (l *Listener) tool(c *client, req wire.ToolRequest) result {
 	if s == nil {
 		return fail(textNotSeen)
 	}
-	if s.Responder && req.Name != wire.ToolReply && req.Name != wire.ToolThread && req.Name != wire.ToolStatus {
-		return fail("a responder run answers with reply and reads with thread; " + req.Name + " is not for it")
+	if s.Responder && req.Name != wire.ToolReply && req.Name != wire.ToolThread && req.Name != wire.ToolStatus && req.Name != wire.ToolInbox {
+		return fail("a responder run answers with reply and reads with thread and inbox; " + req.Name + " is not for it")
 	}
 	ctx, cancel := context.WithTimeout(l.bg, toolBudget)
 	defer cancel()

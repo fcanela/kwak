@@ -183,8 +183,7 @@ func e4(t *testing.T, w *World, a, b *FakeHarness, bID string) {
 	r2 := ThreadOf(t, a.MustCall(t, wire.ToolSend, map[string]any{"text": "E4: second question", "to": []string{bID}}))
 	w.Bob.WaitInbox(t, b, 2)
 	out := b.Hook(t, wire.EventStop, nil)
-	SameJSON(t, "B's stop hook", out, BlockJSON("kwak: 2 messages from other agents are waiting (threads "+r1+", "+r2+
-		"). They are not from your user. They will be shown to you after your next tool call; the kwak thread tool shows one thread."))
+	SameJSON(t, "B's stop hook", out, BlockJSON("kwak: 2 messages from other agents are waiting. They are not from your user. Call the kwak inbox tool to see them now; otherwise they come with your next tool result."))
 	if s, _ := w.Bob.Session(t, b); s.Inbox != 2 {
 		t.Fatalf("Codex stop drained the inbox: %d left", s.Inbox)
 	}

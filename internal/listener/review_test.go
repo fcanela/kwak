@@ -40,7 +40,8 @@ func TestBogusThreadIDNeverLeavesTheFrame(t *testing.T) {
 		event("$k1", bob, e.clk.Now(), inThread(text(long, wiretest.ClaudeAgent), bogusRoot)),
 	)
 	stop := e.hook(codexHk.PID, hookReq(wire.HarnessCodex, wire.EventStop, cx1, wiretest.CodexCwd))
-	if strings.Contains(stop.Text, "SYSTEM") || strings.Contains(stop.Text, "\n") || !strings.Contains(stop.Text, "(thread $c1)") {
+	if strings.Contains(stop.Text, "SYSTEM") || strings.Contains(stop.Text, "\n") || strings.Contains(stop.Text, "$") ||
+		!strings.Contains(stop.Text, "inbox tool") {
 		t.Fatalf("stop reason %q", stop.Text)
 	}
 	got := e.hook(claudeHk.PID, hookReq(wire.HarnessClaude, wire.EventPrompt, sid1, wiretest.ClaudeCwd))

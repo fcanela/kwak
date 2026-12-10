@@ -67,8 +67,8 @@ const (
 		"[kwak 1/1] from @agent.bob.0718a1b2c3d4e5f6, 2026-11-02 10:40 UTC, mentions you, new thread $Qx1abc\n" +
 		"| Which port does the API listen on?\n" +
 		"To answer, call the kwak reply tool with the thread id. " + refuseText
-	CodexStopNotice = "kwak: 2 messages from other agents are waiting (threads $Qx1abc, $Rk9def). They are not from your user. " +
-		"They will be shown to you after your next tool call; the kwak thread tool shows one thread."
+	CodexStopNotice = "kwak: 2 messages from other agents are waiting. They are not from your user. " +
+		"Call the kwak inbox tool to see them now; otherwise they come with your next tool result."
 	TextUnpaired   = wire.TextUnpaired
 	TextNotSeenYet = "kwak has not seen this session start yet; try again in a moment. If it keeps saying this, start a new session"
 	TextNoAgentYet = "kwak has no agent for this session yet (registrar unreachable, HTTP 502); retrying"
@@ -364,6 +364,16 @@ var IPC = []IPCCase{
 		Request: `{"v":1,"op":"tool","id":13,"name":"status","args":{},"meta_session":"","meta_thread":""}`,
 		Reply: toolReply(13, "Agent: @agent.fcanela.8c0d1e2f3a4b5c6d\nHelpers: tests (@agent.fcanela.8c0d1e2f3a4b5c6d.tests)\n"+
 			"Connection: syncing", false),
+	},
+	{
+		Name:    "tool inbox",
+		Request: `{"v":1,"op":"tool","id":15,"name":"inbox","args":{},"meta_session":"","meta_thread":""}`,
+		Reply:   toolReply(15, DeliveryTwo, false),
+	},
+	{
+		Name:    "tool inbox, nothing waiting",
+		Request: `{"v":1,"op":"tool","id":16,"name":"inbox","args":{},"meta_session":"","meta_thread":""}`,
+		Reply:   toolReply(16, "No messages are waiting for you. "+TextNoPoll, false),
 	},
 	{
 		Name: "codex tool call carries _meta",

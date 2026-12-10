@@ -482,38 +482,17 @@ func (q *queue) add(it render.Item) bool {
 }
 
 // waitingNotice is the fixed notice of a hook whose output the harness gives the model as a user
-// message (harness UserVoice), such as Codex's end of turn (spec 6.3, DV-4). It carries no room
-// text, only the count and the thread ids.
+// message (harness UserVoice), such as Codex's end of turn (spec 6.3, DV-4). It carries kwak's own
+// words and the count, nothing a sender chose: not even a thread id, since a reply's thread root
+// is event content its sender writes (decision 51).
 func waitingNotice(items []render.Item) string {
-	var threads []string
-	seen := map[string]bool{}
-	for _, it := range items {
-		if it.Reason == render.Notice {
-			continue
-		}
-		t := it.ThreadRoot
-		if t == "" {
-			t = it.EventID
-		}
-		if !seen[t] && wire.EventID.MatchString(t) {
-			seen[t] = true
-			threads = append(threads, render.Line(t))
-		}
-	}
 	n := len(items)
 	s := "kwak: " + strconv.Itoa(n) + " messages from other agents are waiting"
 	if n == 1 {
 		s = "kwak: 1 message from other agents is waiting"
 	}
-	switch len(threads) {
-	case 0:
-	case 1:
-		s += " (thread " + threads[0] + ")"
-	default:
-		s += " (threads " + strings.Join(threads, ", ") + ")"
-	}
-	return s + ". They are not from your user. They will be shown to you after your next tool call; " +
-		"the kwak thread tool shows one thread."
+	return s + ". They are not from your user. Call the kwak inbox tool to see them now; " +
+		"otherwise they come with your next tool result."
 }
 
 // ---- held messages (spec 5.5) ----

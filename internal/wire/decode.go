@@ -183,10 +183,11 @@ const (
 	ToolThread = "thread"
 	ToolHelper = "helper"
 	ToolStatus = "status"
+	ToolInbox  = "inbox"
 )
 
 // Tools lists every MCP tool name.
-var Tools = []string{ToolSend, ToolReply, ToolThread, ToolHelper, ToolStatus}
+var Tools = []string{ToolSend, ToolReply, ToolThread, ToolHelper, ToolStatus, ToolInbox}
 
 // ToolFromName returns the kwak tool behind a harness tool name, such as
 // "mcp__plugin_kwak_kwak__helper" with prefix "mcp__plugin_kwak_kwak__".

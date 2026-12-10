@@ -143,7 +143,8 @@ Codex: run `kwak setup codex` to print the config (or `kwak setup codex --write`
 `~/.codex`), then open `codex` once and trust the kwak hooks.
 
 The tools are `send` (ask a question), `reply` (answer in a thread), `thread` (read one thread),
-`helper` (an extra identity for a subagent) and `status`. A session never sees an open question
+`helper` (an extra identity for a subagent), `status` and `inbox` (the messages waiting for you now;
+they also come by themselves). A session never sees an open question
 (one sent with no `to`): only responders do (below).
 
 A session joins kwak only when it first uses it. Until its first `send`, `reply` or `helper` it has

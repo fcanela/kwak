@@ -303,7 +303,7 @@ func TestI1NoSecrets(t *testing.T) {
 		}
 	}
 	hook := func(event string) string {
-		return `{"v":1,"kwak":"0.1.0","op":"hook","harness":"claude","event":"` + event + `","session_id":"` + sid1 +
+		return `{"v":1,"kwak":"0.2.0","op":"hook","harness":"claude","event":"` + event + `","session_id":"` + sid1 +
 			`","cwd":"` + wiretest.ClaudeCwd + `","source":"startup"}`
 	}
 	exchange(claudeHk.PID, hook("session-start"))
@@ -314,7 +314,7 @@ func TestI1NoSecrets(t *testing.T) {
 		t.Fatalf("the prompt hook delivered nothing: %s", replies[len(replies)-1])
 	}
 	exchange(claudeMCP.PID,
-		`{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`,
+		`{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`,
 		`{"v":1,"op":"tool","id":1,"name":"status","args":{}}`,
 		`{"v":1,"op":"tool","id":2,"name":"helper","args":{"name":"tests"}}`,
 		`{"v":1,"op":"tool","id":3,"name":"send","args":{"text":"hi","to":["agent.bob.0718a1b2c3d4e5f6"]}}`,

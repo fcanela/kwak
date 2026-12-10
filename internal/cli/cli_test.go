@@ -760,8 +760,8 @@ func TestPairExpired(t *testing.T) {
 func TestSetup(t *testing.T) {
 	r := newRig(t)
 	r.ln.replies[wire.OpStatus] = []string{
-		`{"v":1,"ok":true,"kwak":"0.1.0","state":"connecting","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`,
-		`{"v":1,"ok":true,"kwak":"0.1.0","state":"syncing","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`,
+		`{"v":1,"ok":true,"kwak":"0.2.0","state":"connecting","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`,
+		`{"v":1,"ok":true,"kwak":"0.2.0","state":"syncing","caller_checks":"peer","resume_runs":0,"resume_active":0,"sessions":[]}`,
 	}
 	code, out, errs := r.run(r.cli.Setup, "", "--owner", "fcanela", "--server", r.srv.URL)
 	if code != 0 {

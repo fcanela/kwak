@@ -32,7 +32,7 @@ func shortDir(t *testing.T) string {
 	return d
 }
 
-const helloOK = `{"v":1,"ok":true,"kwak":"0.1.0"}`
+const helloOK = `{"v":1,"ok":true,"kwak":"0.2.0"}`
 
 // fakeListener is a tiny in-test listener for the MCP connection: it answers the first line with
 // hello, and each tool line with tool (in its own goroutine, so answers may be out of order).
@@ -190,7 +190,7 @@ func TestHelloFirstAndReconnect(t *testing.T) {
 	if len(hellos) != 2 || len(tools) != 3 {
 		t.Fatalf("hellos %d, tools %d", len(hellos), len(tools))
 	}
-	want := `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`
+	want := `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"","chain":null}`
 	for _, h := range hellos {
 		if h != want {
 			t.Fatalf("hello %s", h)
@@ -289,7 +289,7 @@ func TestListenerOlder(t *testing.T) {
 			t.Fatalf("%s: a tool call went to an older listener", hello)
 		}
 	}
-	fl := listen(t, &fakeListener{hello: func(string) string { return `{"v":1,"ok":true,"kwak":"0.2.0"}` },
+	fl := listen(t, &fakeListener{hello: func(string) string { return `{"v":1,"ok":true,"kwak":"0.3.0"}` },
 		tool: func(req wire.ToolRequest, _ string) string { return okReply(req, "ok") }})
 	if text, _ := backend(fl.path, claudeHello).Call(ctx(t), "status", nil, Meta{}); text != "ok" {
 		t.Fatalf("newer listener: %q", text)
@@ -305,8 +305,8 @@ func TestMainHello(t *testing.T) {
 		chain   func() []proc.ID
 		want    string
 	}{
-		{"claude", nil, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"claude","env_session":"` + wiretest.ClaudeSession + `","chain":null}`},
-		{"codex", func() []proc.ID { return chain }, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"codex","env_session":"","chain":[{"pid":5120,"start":3},{"pid":4400,"start":2}]}`},
+		{"claude", nil, `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"claude","env_session":"` + wiretest.ClaudeSession + `","chain":null}`},
+		{"codex", func() []proc.ID { return chain }, `{"v":1,"kwak":"0.2.0","op":"mcp_hello","harness":"codex","env_session":"","chain":[{"pid":5120,"start":3},{"pid":4400,"start":2}]}`},
 	} {
 		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status"}}` + "\n"
 		var out, errOut bytes.Buffer

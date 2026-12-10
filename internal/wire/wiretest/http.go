@@ -86,7 +86,7 @@ var HTTP = []Exchange{
 	// POST /pair
 	{
 		Name: "pair: first pairing", Method: "POST", Path: wire.APIPrefix + wire.PathPair,
-		Request: `{"machine":"laptop","os":"linux","version":"0.1.0"}`,
+		Request: `{"machine":"laptop","os":"linux","version":"0.2.0"}`,
 		Status:  201,
 		Response: `{"code":"7H3Q-9XRM-K2PD","claim":"` + Claim + `","expires_at":"2026-11-02T10:15:00Z",` +
 			`"bot":"` + Bot + `","replaces":false}`,
@@ -94,7 +94,7 @@ var HTTP = []Exchange{
 	{
 		Name: "pair: re-pair with a valid old key", Method: "POST", Path: wire.APIPrefix + wire.PathPair,
 		Auth:    bearer(OldOwnerKey),
-		Request: `{"machine":"laptop","os":"linux","version":"0.1.0"}`,
+		Request: `{"machine":"laptop","os":"linux","version":"0.2.0"}`,
 		Status:  201,
 		Response: `{"code":"7H3Q-9XRM-K2PD","claim":"` + Claim + `","expires_at":"2026-11-02T10:15:00Z",` +
 			`"bot":"` + Bot + `","replaces":true}`,
@@ -102,20 +102,20 @@ var HTTP = []Exchange{
 	{
 		Name: "pair: a bad, expired or revoked old key is not an error", Method: "POST", Path: wire.APIPrefix + wire.PathPair,
 		Auth:    bearer(BadKey),
-		Request: `{"machine":"laptop","os":"darwin","version":"0.1.0"}`,
+		Request: `{"machine":"laptop","os":"darwin","version":"0.2.0"}`,
 		Status:  201,
 		Response: `{"code":"7H3Q-9XRM-K2PD","claim":"` + Claim + `","expires_at":"2026-11-02T10:15:00Z",` +
 			`"bot":"` + Bot + `","replaces":false}`,
 	},
 	{
 		Name: "pair: unknown field", Method: "POST", Path: wire.APIPrefix + wire.PathPair,
-		Request: `{"machine":"laptop","os":"linux","version":"0.1.0","owner":"fcanela"}`, BadBody: true,
+		Request: `{"machine":"laptop","os":"linux","version":"0.2.0","owner":"fcanela"}`, BadBody: true,
 		Status: 400, Errcode: wire.ErrBadRequest,
 		Response: apiErr(wire.ErrBadRequest, `json: unknown field "owner"`),
 	},
 	{
 		Name: "pair: the proxy rate limit", Method: "POST", Path: wire.APIPrefix + wire.PathPair,
-		Request: `{"machine":"laptop","os":"linux","version":"0.1.0"}`,
+		Request: `{"machine":"laptop","os":"linux","version":"0.2.0"}`,
 		Status:  429, RetryAfter: "30", Edge: true,
 	},
 

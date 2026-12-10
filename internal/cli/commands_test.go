@@ -34,7 +34,7 @@ func TestStatus(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 	for _, want := range []string{
-		"Listener: syncing, last sync 2026-11-02 10:41 UTC (kwak 0.1.0)",
+		"Listener: syncing, last sync 2026-11-02 10:41 UTC (kwak 0.2.0)",
 		"Pairing: fcanela on laptop, pairing 3f9a1c2e, server https://kwak.test",
 		"Listener account: " + wiretest.StandingUser, // decision 42
 		"Key valid until: 2027-01-31",

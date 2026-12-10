@@ -106,7 +106,7 @@ func newFixture(t *testing.T) *fixture {
 
 	claude := filepath.Join(f.home, ".claude")
 	write(t, filepath.Join(claude, "plugins", "installed_plugins.json"),
-		`{"version":2,"plugins":{"kwak@kwak":[{"scope":"user","installPath":"/x/kwak/0.1.0","version":"0.1.0"}]}}`)
+		`{"version":2,"plugins":{"kwak@kwak":[{"scope":"user","installPath":"/x/kwak/0.2.0","version":"0.2.0"}]}}`)
 	write(t, filepath.Join(claude, "settings.json"),
 		`{"enabledPlugins":{"kwak@kwak":true},"permissions":{"allow":["Bash(ls)","mcp__plugin_kwak_kwak__*"]}}`)
 
@@ -209,9 +209,9 @@ func TestDoctorAllGood(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	for _, s := range []string{"ok    bus:", "ok    config: paired as fcanela on laptop", "ok    keyring: the owner key is there (not shown)",
-		"ok    socket: /run/user/1000/kwak/kwak.sock, listener 0.1.0, syncing", "ok    PATH: " + exe,
+		"ok    socket: /run/user/1000/kwak/kwak.sock, listener 0.2.0, syncing", "ok    PATH: " + exe,
 		"ok    account: the listener syncs as " + wiretest.StandingUser + ", this pairing's own listener account",
-		"ok    claude: the kwak plugin 0.1.0 is installed", "ok    codex: MCP server set"} {
+		"ok    claude: the kwak plugin 0.2.0 is installed", "ok    codex: MCP server set"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -281,7 +281,7 @@ func TestDoctorProblems(t *testing.T) {
 		{"plugin old, disabled, no allow rule", func(t *testing.T, f *fixture) {
 			write(t, filepath.Join(f.home, ".claude", "plugins", "installed_plugins.json"), `{"plugins":{"kwak@kwak":[{"version":"0.0.1"}]}}`)
 			write(t, filepath.Join(f.home, ".claude", "settings.json"), `{"enabledPlugins":{"kwak@kwak":false}}`)
-		}, 0, []string{"is version 0.0.1, but kwak is 0.1.0", "is disabled", "asks before each kwak tool call"}, nil},
+		}, 0, []string{"is version 0.0.1, but kwak is 0.2.0", "is disabled", "asks before each kwak tool call"}, nil},
 		{"no claude at all", func(t *testing.T, f *fixture) { os.RemoveAll(filepath.Join(f.home, ".claude")) }, 0,
 			[]string{"skip  claude: no Claude Code config"}, nil},
 		{"CLAUDE_CONFIG_DIR", func(t *testing.T, f *fixture) { f.env["CLAUDE_CONFIG_DIR"] = filepath.Join(f.dir, "elsewhere") }, 0,

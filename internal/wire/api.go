@@ -11,7 +11,7 @@ import (
 )
 
 // Version is the kwak release. IPC messages carry it as "kwak".
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // Harness names an agent harness. To the registrar it is only a label (ValidHarness); what kwak
 // knows about each harness is in package harness.

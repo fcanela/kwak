@@ -773,10 +773,10 @@ func TestSetup(t *testing.T) {
 	if strings.Join(r.svc.installed, ",") != "/home/u/go/bin/kwak" {
 		t.Errorf("installed %v", r.svc.installed)
 	}
-	if len(r.harness) != 2 || r.harness[0] != wire.HarnessClaude || r.harness[1] != wire.HarnessCodex {
+	if len(r.harness) != 3 || r.harness[0] != wire.HarnessClaude || r.harness[1] != wire.HarnessCodex || r.harness[2] != "pi" {
 		t.Errorf("harness steps %v", r.harness)
 	}
-	if !strings.Contains(out, "The listener is connected.") || !strings.HasSuffix(out, "steps for claude\n\nsteps for codex\n") {
+	if !strings.Contains(out, "The listener is connected.") || !strings.HasSuffix(out, "steps for claude\n\nsteps for codex\n\nsteps for pi\n") {
 		t.Errorf("output:\n%s", out)
 	}
 	if strings.Contains(out, "Next: kwak install") {

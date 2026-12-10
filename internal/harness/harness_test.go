@@ -97,6 +97,9 @@ func TestProbe(t *testing.T) {
 		{Codex, "windows", true, 5, []int{101, 102, 103}},
 		{Codex, "windows", false, 5, []int{101, 102, 103}},
 		{Codex, "linux", true, 2, []int{101}},
+		{Pi, "linux", true, 5, []int{101}},
+		{Pi, "linux", false, 5, []int{101, 102}},
+		{Pi, "windows", true, 5, []int{101}},
 		{Codex, "linux", true, 1, nil},
 		{Claude, "linux", true, 0, nil},
 	}
@@ -127,6 +130,11 @@ func TestOutput(t *testing.T) {
 		{Codex, wire.EventPostTool, "PostToolUseFailure", `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<hi>"}}`},
 		{Codex, wire.EventStop, "", `{"decision":"block","reason":"<hi>"}`},
 		{Codex, wire.EventSessionEnd, "", ``},
+		{Pi, wire.EventSessionStart, "", `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<hi>"}}`},
+		{Pi, wire.EventPrompt, "", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"<hi>"}}`},
+		{Pi, wire.EventPostTool, "PostToolUseFailure", `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<hi>"}}`},
+		{Pi, wire.EventStop, "", `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<hi>"}}`},
+		{Pi, wire.EventSessionEnd, "", ``},
 	}
 	for _, c := range cases {
 		got := strings.TrimSuffix(string(c.h.Output(c.event, c.hookEvent, "<hi>")), "\n")
@@ -212,5 +220,43 @@ func TestClaudeScreen(t *testing.T) {
 func TestUserVoice(t *testing.T) {
 	if Claude.SpeaksAsUser(wire.EventStop) || !Codex.SpeaksAsUser(wire.EventStop) || Codex.SpeaksAsUser(wire.EventPrompt) {
 		t.Fatal("Claude speaks as the user nowhere, Codex only at stop (DV-4)")
+	}
+}
+
+// Pi's extension speaks with the user's voice at session start, at a prompt and at the end of a
+// turn, but not in a tool result (measured on Pi 1.9.0). Its session ids are UUIDv7, and kwak does
+// not run it in the background yet.
+func TestPi(t *testing.T) {
+	const sid = "01a260c6-2432-74e9-b543-492e0af9d494"
+	if got, ok := Lookup("pi"); !ok || got != Pi {
+		t.Fatalf("Lookup(pi) = %v, %v", got, ok)
+	}
+	for _, ev := range []string{wire.EventSessionStart, wire.EventPrompt, wire.EventStop} {
+		if !Pi.SpeaksAsUser(ev) {
+			t.Errorf("Pi prints %s as context", ev)
+		}
+	}
+	if Pi.SpeaksAsUser(wire.EventPostTool) {
+		t.Error("Pi has no event left to deliver at")
+	}
+	if got := Pi.Reopen(sid); got != "pi --session "+sid {
+		t.Errorf("Reopen = %q", got)
+	}
+	if Pi.SessionKey(sid) != sid || Pi.MetaSession || Pi.EnvSession != "" {
+		t.Error("Pi sessions are found by the process tree and named from their own id")
+	}
+	if got, ok := Pi.Tool("mcp__kwak__thread"); !ok || got != "thread" {
+		t.Errorf("Tool = %q, %v", got, ok)
+	}
+	env := map[string]string{"PI_CODING_AGENT_DIR": "/home/u/.gentle-shell/agent", "PI_CODING_AGENT_SESSION_DIR": "/home/u/s", "PI_MODEL": "x"}
+	if got := Pi.Folders(func(k string) string { return env[k] }); !maps.Equal(got,
+		map[string]string{"PI_CODING_AGENT_DIR": "/home/u/.gentle-shell/agent", "PI_CODING_AGENT_SESSION_DIR": "/home/u/s"}) {
+		t.Errorf("Folders = %v", got)
+	}
+	if Pi.DefaultFolder != ".pi/agent" || Pi.BinaryName() != "pi" || Pi.Title != "Pi" {
+		t.Errorf("names: %q %q %q", Pi.DefaultFolder, Pi.BinaryName(), Pi.Title)
+	}
+	if Pi.Resume != nil || Pi.Responder != nil || Pi.Screen != nil {
+		t.Error("Pi has no background run, responder or screener yet")
 	}
 }

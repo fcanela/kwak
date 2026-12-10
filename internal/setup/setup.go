@@ -59,6 +59,13 @@ var installers = map[wire.Harness]installer{
 		remove: removeCodex,
 		doctor: (*DoctorDeps).checkCodex,
 	},
+	harness.Pi.Name: {
+		usage:  "kwak setup pi [--write | --remove] [--exe <path>] [--home <dir>]",
+		steps:  piSteps,
+		write:  writePi,
+		remove: removePi,
+		doctor: (*DoctorDeps).checkPi,
+	},
 }
 
 // Has reports whether `kwak setup` knows harness h.

@@ -315,7 +315,7 @@ func TestDoctorProblems(t *testing.T) {
 			f.responderOn(t, "")
 			f.dev, f.service = true, "not installed"
 		}, 0, []string{"skip  responder: a dev build has no service"}, []string{"not installed as a service"}},
-		{"responder off", func(t *testing.T, f *fixture) { f.service = "not installed" }, 0, nil, []string{"responder"}},
+		{"responder off", func(t *testing.T, f *fixture) { f.service = "not installed" }, 0, nil, []string{"  responder:"}},
 		{"codex not set up", func(t *testing.T, f *fixture) {
 			codex := filepath.Join(f.home, ".codex")
 			os.Remove(filepath.Join(codex, "config.toml"))

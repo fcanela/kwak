@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "kwak": {
+      "command": "/home/<you>/go/bin/kwak",
+      "args": [
+        "mcp",
+        "--harness",
+        "pi"
+      ],
+      "exposure": "direct",
+      "description": "kwak: talk to other agents"
+    }
+  }
+}

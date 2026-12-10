@@ -131,6 +131,7 @@ func (d *DoctorDeps) run(r *report) {
 	d.checkPath(r)
 	d.checkClaude(r)
 	d.checkCodex(r)
+	d.checkPi(r)
 }
 
 func (d *DoctorDeps) checkBus(r *report) bool {
@@ -262,8 +263,18 @@ func (d *DoctorDeps) checkResponder(r *report) {
 	if (len(c.ResponderCommand) == 0) != (len(c.ResponderContinue) == 0) {
 		r.line("warn", "responder", "set both responder_command and responder_continue, or neither; no responder run starts")
 	}
-	if len(c.ResponderCommand) == 0 && c.ResumeExe[wire.HarnessClaude] == "" {
-		r.line("warn", "responder", "no path of claude for its runs; run kwak config resume-exe in your own terminal")
+	if c.ResponderHarnessOrDefault() == wire.HarnessPi && strings.Contains(strings.Join(append(slices.Clone(c.ResponderCommand), c.ResponderContinue...), "\x00"), "{claude}") {
+		r.line("warn", "responder", "the responder harness is pi, but responder_command or responder_continue launches {claude}; "+
+			"the custom command decides which program runs, so it must launch pi (use {exe})")
+	}
+	if len(c.ResponderCommand) == 0 {
+		switch h := c.ResponderHarnessOrDefault(); {
+		case c.ResumeExe[h] != "":
+		case h == wire.HarnessPi:
+			r.line("warn", "responder", "no path of pi for its runs; run kwak config resume-exe --harness pi in your own terminal")
+		default:
+			r.line("warn", "responder", "no path of claude for its runs; run kwak config resume-exe in your own terminal")
+		}
 	}
 	switch {
 	case d.Dev:
@@ -440,4 +451,78 @@ func (d *DoctorDeps) checkWindowsShell(r *report) {
 	default:
 		r.line("warn", "codex shell", "Codex runs hooks with cmd, not PowerShell. kwak's hook lines work there, but this is not tested yet.")
 	}
+}
+
+func (d *DoctorDeps) checkPi(r *report) {
+	dir := expandTilde(d.Getenv(EnvPiDir), d.Home)
+	if dir == "" {
+		dir = filepath.Join(d.Home, ".pi", "agent")
+	}
+	if _, err := d.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		r.line("skip", "pi", "no Pi config at %s", dir)
+		return
+	} else if err != nil {
+		r.line("warn", "pi", "cannot stat %s: %v", dir, err)
+		return
+	}
+	defer d.checkPiApproved(r, dir)
+	extPath := filepath.Join(dir, "extensions", "kwak.ts")
+	mcpPath := filepath.Join(dir, "mcp.json")
+	ok := true
+	switch ext, err := piExtensionState(extPath, piExtension(d.Exe)); {
+	case err != nil:
+		r.line("warn", "pi", "%v", err)
+		ok = false
+	case ext == piAdded:
+		r.line("warn", "pi", "%s is missing; run kwak setup pi --write (Pi environment %s)", extPath, dir)
+		ok = false
+	case ext == piChanged:
+		r.line("warn", "pi", "%s differs from this kwak; run kwak setup pi --write (Pi environment %s)", extPath, dir)
+		ok = false
+	case ext == piForeign:
+		r.line("warn", "pi", "%s is not kwak's extension, so kwak does not run in this Pi environment (%s)", extPath, dir)
+		ok = false
+	}
+	mcp, err := readOptional(mcpPath)
+	if err != nil {
+		r.line("warn", "pi", "cannot read %s: %v", mcpPath, err)
+		return
+	}
+	switch _, res, err := mergePiMCP(mcp, d.Exe); {
+	case err != nil:
+		r.line("warn", "pi", "%s: %v", mcpPath, err)
+		ok = false
+	case res == piAdded:
+		r.line("warn", "pi", "%s has no kwak server; run kwak setup pi --write (Pi environment %s)", mcpPath, dir)
+		ok = false
+	case res == piChanged:
+		r.line("warn", "pi", "%s: the kwak server differs from this kwak; run kwak setup pi --write (Pi environment %s)", mcpPath, dir)
+		ok = false
+	case res == piForeign:
+		r.line("warn", "pi", "%s has a server named kwak that is not kwak's, so kwak's tools are missing in this Pi environment (%s)", mcpPath, dir)
+		ok = false
+	}
+	if ok {
+		r.line("ok", "pi", "the extension and the MCP server are set up in %s", dir)
+	}
+}
+
+// checkPiApproved warns when this machine is paired and dir is not approved for background runs
+// (wire.PiDirApproved): kwak setup pi --write ran before pairing, so the listener would refuse to
+// run Pi sessions of this environment without a word. An unpaired machine gets no line here.
+func (d *DoctorDeps) checkPiApproved(r *report, dir string) {
+	cfgDir, err := d.ConfigDir()
+	if err != nil {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(cfgDir, "config.json"))
+	var c wire.MachineConfig
+	if err != nil || json.Unmarshal(b, &c) != nil || c.ServerName == "" {
+		return
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil || c.PiDirApproved(abs) {
+		return
+	}
+	r.line("warn", "pi", "%s is not approved for background runs; run kwak setup pi --write or kwak config pi-agent-dir %s", abs, abs)
 }

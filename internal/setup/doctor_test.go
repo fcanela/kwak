@@ -306,6 +306,33 @@ func TestDoctorProblems(t *testing.T) {
 			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
 			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
 		}, 0, []string{"ok    responder: on"}, []string{"warn  responder"}},
+		{"responder on pi, no path of pi", func(t *testing.T, f *fixture) {
+			f.responderOn(t, `,"responder_harness":"pi","resume_exe":{"claude":"/opt/bin/claude"}`)
+			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
+			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
+		}, 0, []string{"warn  responder: no path of pi for its runs; run kwak config resume-exe --harness pi in your own terminal"}, []string{"no path of claude"}},
+		{"responder on pi, path of pi set, none of claude", func(t *testing.T, f *fixture) {
+			f.responderOn(t, `,"responder_harness":"pi","resume_exe":{"pi":"/opt/bin/pi"}`)
+			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
+			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
+		}, 0, []string{"ok    responder: on"}, []string{"warn  responder", "no path of"}},
+		{"responder on pi with a custom command that launches claude", func(t *testing.T, f *fixture) {
+			f.responderOn(t, `,"responder_harness":"pi","resume_exe":{"pi":"/opt/bin/pi"},`+
+				`"responder_command":["{claude}","-p","{prompt}","--session-id","{session}"],"responder_continue":["{claude}","-p","{prompt}","--resume","{session}"]`)
+			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
+			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
+		}, 0, []string{"warn  responder: the responder harness is pi, but responder_command or responder_continue launches {claude}"}, nil},
+		{"responder on pi with a custom command that uses {exe}", func(t *testing.T, f *fixture) {
+			f.responderOn(t, `,"responder_harness":"pi","resume_exe":{"pi":"/opt/bin/pi"},`+
+				`"responder_command":["{exe}","-p","{prompt}","--session-id","{session}"],"responder_continue":["{exe}","-p","{prompt}","--session","{session}"]`)
+			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
+			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
+		}, 0, []string{"ok    responder: on"}, []string{"launches {claude}"}},
+		{"responder on claude, only pi path set", func(t *testing.T, f *fixture) {
+			f.responderOn(t, `,"resume_exe":{"pi":"/opt/bin/pi"}`)
+			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
+			write(t, filepath.Join(f.cfgDir, "responder", "AGENTS.md"), "rules")
+		}, 0, []string{"warn  responder: no path of claude for its runs; run kwak config resume-exe in your own terminal"}, nil},
 		{"responder command without its follow-up command", func(t *testing.T, f *fixture) {
 			f.responderOn(t, `,"responder_command":["/opt/x","{session}"]`)
 			os.MkdirAll(filepath.Join(f.cfgDir, "responder"), 0o700)
@@ -315,7 +342,7 @@ func TestDoctorProblems(t *testing.T) {
 			f.responderOn(t, "")
 			f.dev, f.service = true, "not installed"
 		}, 0, []string{"skip  responder: a dev build has no service"}, []string{"not installed as a service"}},
-		{"responder off", func(t *testing.T, f *fixture) { f.service = "not installed" }, 0, nil, []string{"responder"}},
+		{"responder off", func(t *testing.T, f *fixture) { f.service = "not installed" }, 0, nil, []string{"responder:"}},
 		{"codex not set up", func(t *testing.T, f *fixture) {
 			codex := filepath.Join(f.home, ".codex")
 			os.Remove(filepath.Join(codex, "config.toml"))
@@ -417,5 +444,112 @@ func TestDoctorUsage(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := Doctor(DoctorDeps{})([]string{"x"}, nil, &bytes.Buffer{}, &errOut); code != 2 || !strings.Contains(errOut.String(), "usage") {
 		t.Fatalf("exit %d %q", code, errOut.String())
+	}
+}
+
+func TestDoctorPi(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, f *fixture, pi string)
+		want  []string
+		not   []string
+	}{
+		{"set up", func(t *testing.T, f *fixture, pi string) {}, []string{"ok    pi: "}, []string{"warn"}},
+		{"extension missing", func(t *testing.T, f *fixture, pi string) { os.Remove(filepath.Join(pi, "extensions", "kwak.ts")) },
+			[]string{"warn  pi: ", "kwak.ts is missing", "kwak setup pi --write"}, []string{"ok    pi"}},
+		{"extension out of date", func(t *testing.T, f *fixture, pi string) {
+			runSetup(t, env{piDir: pi, piSet: true, exe: "/old/kwak", goos: "linux"}, "pi", "--write")
+			write(t, filepath.Join(pi, "mcp.json"), read(t, filepath.Join(pi, "mcp.json"))) // mcp.json stays old too
+		}, []string{"warn  pi: ", "extensions", "differs from this kwak"}, []string{"ok    pi"}},
+		{"mcp entry missing", func(t *testing.T, f *fixture, pi string) { os.Remove(filepath.Join(pi, "mcp.json")) },
+			[]string{"warn  pi: ", "mcp.json has no kwak server"}, []string{"ok    pi"}},
+		{"mcp entry differs", func(t *testing.T, f *fixture, pi string) {
+			runSetup(t, env{piDir: pi, piSet: true, exe: "/old/kwak", goos: "linux"}, "pi", "--write")
+			write(t, filepath.Join(pi, "extensions", "kwak.ts"), piExtension(exe))
+		}, []string{"warn  pi: ", "mcp.json", "differs from this kwak"}, []string{"ok    pi", "kwak.ts"}},
+		{"foreign entry", func(t *testing.T, f *fixture, pi string) {
+			write(t, filepath.Join(pi, "mcp.json"), `{"mcpServers":{"kwak":{"command":"/usr/bin/other"}}}`)
+		}, []string{"warn  pi: ", "is not kwak's"}, []string{"ok    pi"}},
+		{"mcp.json unreadable", func(t *testing.T, f *fixture, pi string) {
+			os.Remove(filepath.Join(pi, "mcp.json"))
+			if err := os.Mkdir(filepath.Join(pi, "mcp.json"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"warn  pi: ", "cannot read ", "mcp.json"}, []string{"ok    pi"}},
+		{"dir not approved", func(t *testing.T, f *fixture, pi string) {
+			write(t, filepath.Join(f.cfgDir, "config.json"), `{"version":1,"server":"https://kwak.test","server_name":"kwak.test","owner":"fcanela","machine":"laptop","pairing_id":"3f9a1c2e"}`)
+		}, []string{"warn  pi: ", "is not approved for background runs", "kwak setup pi --write", "kwak config pi-agent-dir "}, nil},
+		{"no pi dir", func(t *testing.T, f *fixture, pi string) { os.RemoveAll(pi) },
+			[]string{"skip  pi: no Pi config at "}, []string{"warn"}},
+	}
+	for _, c := range cases {
+		for _, viaEnv := range []bool{false, true} {
+			t.Run(c.name, func(t *testing.T) {
+				f := newFixture(t)
+				pi := filepath.Join(f.home, ".pi", "agent")
+				if viaEnv {
+					pi = filepath.Join(f.dir, "other-pi")
+					f.env[EnvPiDir] = pi
+				}
+				paired := func() (string, error) { return f.cfgDir, nil }
+				if code, _, errOut := runSetup(t, env{piDir: pi, piSet: true, exe: exe, goos: "linux", configDir: paired}, "pi", "--write"); code != 0 {
+					t.Fatal(errOut)
+				}
+				c.setup(t, f, pi)
+				var out bytes.Buffer
+				if code := Doctor(f.deps())(nil, nil, &out, &bytes.Buffer{}); code != 0 {
+					t.Errorf("exit %d", code)
+				}
+				for _, s := range append(c.want, pi) {
+					if c.name == "no pi dir" && s == pi {
+						continue
+					}
+					if !strings.Contains(out.String(), s) {
+						t.Errorf("output lacks %q", s)
+					}
+				}
+				for _, s := range c.not {
+					if strings.Contains(out.String(), s) {
+						t.Errorf("output has %q", s)
+					}
+				}
+				if t.Failed() {
+					t.Log(out.String())
+				}
+			})
+		}
+	}
+}
+
+// An unpaired machine gets no approval line: the not-paired failure already says what to do.
+func TestDoctorPiUnpairedHasNoApprovalLine(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errOut := runSetup(t, env{piDir: filepath.Join(f.home, ".pi", "agent"), piSet: true, exe: exe, goos: "linux"}, "pi", "--write"); code != 0 {
+		t.Fatal(errOut)
+	}
+	os.Remove(filepath.Join(f.cfgDir, "config.json"))
+	var out bytes.Buffer
+	Doctor(f.deps())(nil, nil, &out, &bytes.Buffer{})
+	if !strings.Contains(out.String(), "ok    pi: ") || strings.Contains(out.String(), "not approved") {
+		t.Fatalf("doctor:\n%s", out.String())
+	}
+}
+
+// Doctor reads a leading ~ in PI_CODING_AGENT_DIR as Pi does (JD-B-003).
+func TestDoctorPiExpandsTilde(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("HOME", f.home)
+	t.Setenv("USERPROFILE", f.home)
+	pi := filepath.Join(f.home, "envs", "pi")
+	if code, _, errOut := runSetup(t, env{piDir: pi, piSet: true, exe: exe, goos: "linux"}, "pi", "--write"); code != 0 {
+		t.Fatal(errOut)
+	}
+	f.env[EnvPiDir] = "~/envs/pi"
+	var out bytes.Buffer
+	if code := Doctor(f.deps())(nil, nil, &out, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "ok    pi: ") || strings.Contains(out.String(), "skip  pi") {
+		t.Errorf("doctor did not find %s:\n%s", pi, out.String())
 	}
 }

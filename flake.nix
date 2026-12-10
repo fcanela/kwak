@@ -49,13 +49,16 @@
     in
     {
       packages = forAll (pkgs: rec {
-        # The listener, hooks and tools, plus the Claude Code plugin from the same commit, so the
-        # plugin always matches the binary. Load it with --plugin-dir (home-manager:
+        # The listener, hooks and tools, plus the Claude Code plugin and the Pi extension from the
+        # same commit, so they always match the binary (the Pi files in share/kwak/pi are the
+        # reference copy: kwak setup pi --write renders the real one). Load it with --plugin-dir (home-manager:
         # programs.claude-code.plugins) instead of the marketplace, never both.
         kwak = build pkgs "kwak" {
           postInstall = ''
             mkdir -p $out/share/kwak
             cp -r plugins/claude $out/share/kwak/claude-plugin
+            mkdir -p $out/share/kwak/pi
+            cp integrations/pi/kwak.ts integrations/pi/mcp.json $out/share/kwak/pi/
           '';
         };
         # The server side. It runs next to the Matrix server, not on agent machines.

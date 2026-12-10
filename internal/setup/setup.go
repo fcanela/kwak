@@ -1,6 +1,6 @@
-// Package setup is `kwak setup claude|codex [--write|--remove]` and `kwak doctor`. setup prints
-// the harness config (spec 6.2, 6.3); for Codex it can also merge it into $CODEX_HOME or remove
-// it. It never writes Claude Code's config. doctor only reads.
+// Package setup is `kwak setup claude|codex|pi [--write|--remove]` and `kwak doctor`. setup prints
+// the harness config (spec 6.2, 6.3, 6.5); for Codex and Pi it can also merge it into $CODEX_HOME
+// or $PI_CODING_AGENT_DIR, or remove it. It never writes Claude Code's config. doctor only reads.
 package setup
 
 import (
@@ -41,8 +41,113 @@ func Print(w io.Writer, h wire.Harness) error {
 		}
 		_, err = io.WriteString(w, codexSteps(exe, runtime.GOOS))
 		return err
+	case wire.HarnessPi:
+		exe, err := executable()
+		if err != nil {
+			return err
+		}
+		dir, _ := piDirOf(os.Getenv(EnvPiDir))
+		_, err = io.WriteString(w, piSteps(exe, dir))
+		return err
 	}
 	return fmt.Errorf("setup: unknown harness %q", h)
+}
+
+// piDirOf is the Pi agent dir: set when given, else ~/.pi/agent (empty when there is no home). A
+// leading ~ in a set value is the home dir, as in Pi's getAgentDir.
+func piDirOf(set string) (dir string, explicit bool) {
+	if set != "" {
+		h, _ := os.UserHomeDir()
+		return expandTilde(set, h), true
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(h, ".pi", "agent"), false
+	}
+	return "", false
+}
+
+// expandTilde reads a leading "~" or "~/" in p as home, the way Pi's getAgentDir does. Any other
+// value, and every value when home is unknown, stays as it is.
+func expandTilde(p, home string) string {
+	if home == "" {
+		return p
+	}
+	switch {
+	case p == "~":
+		return home
+	case strings.HasPrefix(p, "~/"), strings.HasPrefix(p, "~"+string(filepath.Separator)):
+		return filepath.Join(home, p[2:])
+	}
+	return p
+}
+
+// touchesDefaultPi is whether the Pi dir, its extensions dir, the extension or mcp.json is, made
+// absolute and with symlinks resolved, the same place as the one under the default ~/.pi/agent.
+func touchesDefaultPi(dir string) bool {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return true // without a home dir the default dir cannot be told apart: fail closed
+	}
+	root, _ := filepath.Abs(filepath.Join(h, ".pi", "agent"))
+	rootR, errR := resolveExisting(root)
+	for _, rel := range []string{"", "extensions", filepath.Join("extensions", "kwak.ts"), "mcp.json"} {
+		a, _ := filepath.Abs(filepath.Join(dir, rel))
+		b, _ := filepath.Abs(filepath.Join(h, ".pi", "agent", rel))
+		ra, errA := resolveExisting(a)
+		rb, errB := resolveExisting(b)
+		fa, errC := os.Stat(a)
+		fb, errD := os.Stat(b)
+		if errA == nil && errB == nil && ra == rb || errC == nil && errD == nil && os.SameFile(fa, fb) {
+			return true
+		}
+		// Anything setup writes that resolves to any place inside the default dir counts, even
+		// under another name (a dev mcp.json linked to servers.json in the real agent dir).
+		if errA == nil && errR == nil && within(rootR, ra) {
+			return true
+		}
+	}
+	return false
+}
+
+// within is whether p is root or lies under it.
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// sameDefaultPiDirs is whether the existing Pi dir or its extensions dir is the same directory (os.SameFile)
+// as the existing default one.
+func sameDefaultPiDirs(dir string) bool {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return true // fail closed, as touchesDefaultPi
+	}
+	for _, rel := range []string{"", "extensions"} {
+		fa, errA := os.Stat(filepath.Join(dir, rel))
+		fb, errB := os.Stat(filepath.Join(h, ".pi", "agent", rel))
+		if errA == nil && errB == nil && os.SameFile(fa, fb) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveExisting resolves symlinks on the deepest existing ancestor of p and re-joins the missing remainder.
+func resolveExisting(p string) (string, error) {
+	p = filepath.Clean(p)
+	rest := ""
+	for {
+		r, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(r, rest), nil
+		}
+		parent := filepath.Dir(p)
+		if parent == p || !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
+	}
 }
 
 func executable() (string, error) {
@@ -74,7 +179,7 @@ func codexSteps(exe, goos string) string {
 const trustStep = "# Then run codex (the TUI) once and choose \"Review hooks\" or \"Trust all and continue\".\n" +
 	"# Until then codex exec skips kwak's hooks without a word. Tools still work.\n"
 
-// Main is `kwak setup claude|codex [--write|--remove]`.
+// Main is `kwak setup claude|codex|pi [--write|--remove]`.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return mainFor(false, args, stdout, stderr)
 }
@@ -98,7 +203,9 @@ func mainFor(dev bool, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kwak setup:", err)
 		return 1
 	}
-	return run(args, stdout, stderr, env{codexHome: home, exe: exe, goos: runtime.GOOS, dev: dev, homeSet: explicit})
+	piDir, piSet := piDirOf(os.Getenv(EnvPiDir))
+	return run(args, stdout, stderr, env{codexHome: home, exe: exe, goos: runtime.GOOS, dev: dev, homeSet: explicit,
+		piDir: piDir, piSet: piSet, configDir: paths.ConfigDir})
 }
 
 type env struct {
@@ -107,13 +214,20 @@ type env struct {
 	goos      string
 	dev       bool // a dev build
 	homeSet   bool // CODEX_HOME was set, not the ~/.codex default
+	piDir     string
+	piSet     bool                   // PI_CODING_AGENT_DIR was set, not the ~/.pi/agent default
+	configDir func() (string, error) // where config.json is; nil approves nothing
 }
 
 // textDevCodexHome is why a dev build refuses to write the default Codex home.
 const textDevCodexHome = "this is a dev build, so it changes Codex's config only in a CODEX_HOME you set " +
 	"(for example CODEX_HOME=$HOME/.codex-kwak-dev), never in ~/.codex, which your real kwak uses"
 
-const usage = "usage: kwak setup claude | kwak setup codex [--write | --remove] [--exe <path>]"
+// textDevPiDir is why a dev build refuses to write the default Pi dir.
+const textDevPiDir = "this is a dev build, so it changes Pi's config only in a PI_CODING_AGENT_DIR you set " +
+	"(for example PI_CODING_AGENT_DIR=$HOME/.pi-kwak-dev), never in ~/.pi/agent, which your real kwak uses"
+
+const usage = "usage: kwak setup claude | kwak setup codex|pi [--write | --remove] [--exe <path>]"
 
 func run(args []string, stdout, stderr io.Writer, e env) int {
 	if len(args) == 0 {
@@ -169,6 +283,34 @@ func run(args []string, stdout, stderr io.Writer, e env) int {
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kwak setup codex:", err)
+			return 1
+		}
+		return 0
+	case wire.HarnessPi:
+		if e.dev && mode != "" && (!e.piSet || touchesDefaultPi(e.piDir)) {
+			fmt.Fprintln(stderr, "kwak setup pi:", textDevPiDir)
+			return 1
+		}
+		var err error
+		if mode != "" {
+			// A config.json that cannot be edited stops the command before any Pi file changes.
+			_, _, err = loadConfigDoc(e)
+		}
+		switch {
+		case err != nil:
+		case mode == "":
+			fmt.Fprint(stdout, piSteps(e.exe, e.piDir))
+		case mode == "--write":
+			if err = writePi(stdout, e); err == nil {
+				err = approvePiDir(stdout, e, true)
+			}
+		case mode == "--remove":
+			if err = removePi(stdout, e); err == nil {
+				err = approvePiDir(stdout, e, false)
+			}
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "kwak setup pi:", err)
 			return 1
 		}
 		return 0

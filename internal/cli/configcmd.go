@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -128,14 +129,8 @@ func (c *CLI) configResume(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "Background resume on this machine is now %s. The listener reads it before each batch of messages, "+
 		"so no restart is needed.\n", resumeText(on))
 	if len(on) > 0 {
-		var titles []string
-		for _, h := range harness.All {
-			if h.Resume != nil {
-				titles = append(titles, h.Title)
-			}
-		}
-		if len(titles) < len(harness.All) {
-			fmt.Fprintf(stdout, "Only %s sessions are resumed for now.\n", strings.Join(titles, " and "))
+		if slices.ContainsFunc(harness.All, func(h *harness.Harness) bool { return h.Resume == nil }) {
+			fmt.Fprintf(stdout, "Only %s sessions are resumed for now.\n", harness.Resumable())
 		}
 		for _, h := range harness.All {
 			if h.Resume != nil && cfg.ResumeExe[h.Name] == "" {

@@ -394,7 +394,7 @@ func TestResponderToolsAreFenced(t *testing.T) {
 	e.start(510, "claude", s.SessionID, "startup", s.Cwd)
 	c := e.mcp(e.child(proc.ID{PID: 500, Start: 500}, 520).PID, "claude", "")
 	for _, tool := range []string{"send", "helper"} {
-		if r := e.tool(c, tool, `{"text":"x","name":"x","on":true}`); !r.IsError || !strings.Contains(r.Text, "a responder run answers with reply") {
+		if r := e.tool(c, tool, `{"text":"x","name":"x","on":true}`); !r.IsError || r.Text != "a responder run may call only reply, thread, inbox and status; "+tool+" is not for it" {
 			t.Fatalf("%s: %+v", tool, r)
 		}
 	}

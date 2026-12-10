@@ -3328,8 +3328,11 @@ there is none, so a follow-up also works after a first run that ended before Pi 
 ones, the same reach as the Claude Code default, and kwak's `reply`, `thread` and `inbox`; `inbox`
 is how the run reads the question, since Pi's session start, prompt and end of turn carry only the
 fixed notice (6.4, 6.5). `--no-approve`, `--tools` and `--` do what they do in 5.11. The command
-names no model: the run uses the default model of its Pi folder, whatever its provider; add
-`--model` in your own command to pick one. The Pi folder is `PI_CODING_AGENT_DIR` of
+names no model, because a Pi folder may hold any provider: **each run, unattended and billed, uses
+the default model of its Pi folder, which may be an expensive one** (the Claude Code command pins
+sonnet). Two ways to choose it: point `responder_env` at a Pi folder whose default model is a cheap
+one, or set `responder_command` and `responder_continue` to the command above with `--provider`
+and `--model` added before `-p`. The Pi folder is `PI_CODING_AGENT_DIR` of
 `responder_env`, else Pi's default `~/.pi/agent`, never the listener's own variable (5.2). That
 folder needs kwak's extension and MCP server (`kwak setup pi --write --home <folder>`), or the run
 ends with no answer. Pi reads `AGENTS.md` of the responder folder by itself.
@@ -3796,8 +3799,8 @@ Tool behaviour:
   carry only the fixed notice, so without `inbox` the run would not see its question until some
   other tool call.
 - **A responder run** (5.18) may call only `reply`, `thread`, `inbox` and `status`, whatever its
-  command allows. `send` and `helper` answer "a responder run answers with reply and reads with
-  thread and inbox; send is not for it".
+  command allows. `send` and `helper` answer "a responder run may call only reply, thread, inbox
+  and status; send is not for it".
 - **Only agents are mentioned** (decision 38, 2026-11-12: *"you should not ping humans"*). The `to`
   field still accepts any local account, but `m.mentions` holds only ids whose localpart has one of
   the agent shapes of 3.6 (`wire.ParseLocalpart`; a listener account `agent.<owner>.<pair>.listener`

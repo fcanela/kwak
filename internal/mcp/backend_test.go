@@ -300,7 +300,8 @@ func TestListenerOlder(t *testing.T) {
 // does that for a harness added later, and its refusal carries no "kwak" field (its own version).
 // For a harness this kwak knows the client takes the listener for an older one and says how to fix
 // it. It stays an input error for a name this kwak does not know either, and when the refusal
-// carries a listener version that is not older.
+// carries a listener version that is not older: no listener sends one today, so those cases are
+// for a later listener.
 func TestHelloRefusedWithBadInput(t *testing.T) {
 	const refusal = `{"v":1,"ok":false,"err":"bad_input"}`
 	call := func(h wire.Harness, reply string) (string, bool, int) {

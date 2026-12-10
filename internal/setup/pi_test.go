@@ -243,3 +243,71 @@ func TestPiServerKeysAreExact(t *testing.T) {
 		}
 	}
 }
+
+// An MCP server named kwak is kwak's only when both parts say so: a binary named kwak, and the
+// args `mcp --harness pi`. An entry wrong in one part alone belongs to the user and is neither
+// changed nor removed. The name of the binary is compared without case, for Windows.
+func TestPiServerOwnership(t *testing.T) {
+	foreign := map[string]string{
+		"right args, another command": `{"mcpServers":{"kwak":{"command":"node","args":["mcp","--harness","pi"]}}}`,
+		"right command, other args":   `{"mcpServers":{"kwak":{"command":"/usr/local/bin/kwak","args":["serve"]}}}`,
+	}
+	for name, doc := range foreign {
+		home := filepath.Join(t.TempDir(), "agent")
+		_, mcp := piTestFiles(home)
+		write(t, mcp, doc)
+		e := env{home: home, exe: exe, goos: "linux"}
+		for _, mode := range []string{"--write", "--remove"} {
+			if code, out, errOut := runSetup(t, e, "pi", mode); code != 0 || !strings.Contains(out, "left it alone") || read(t, mcp) != doc {
+				t.Errorf("%s, %s: exit %d: %s%s\n%s", name, mode, code, out, errOut, read(t, mcp))
+			}
+		}
+	}
+	home := filepath.Join(t.TempDir(), "agent")
+	_, mcp := piTestFiles(home)
+	write(t, mcp, `{"mcpServers":{"kwak":{"command":"C:\\tools\\KWAK.EXE","args":["mcp","--harness","pi"]}}}`)
+	e := env{home: home, exe: exe, goos: "linux"}
+	if code, out, errOut := runSetup(t, e, "pi", "--write"); code != 0 || !strings.Contains(out, "Updated the kwak MCP server") ||
+		!strings.Contains(read(t, mcp), `"command": "`+exe+`"`) {
+		t.Errorf("KWAK.EXE: exit %d: %s%s\n%s", code, out, errOut, read(t, mcp))
+	}
+	if code, out, _ := runSetup(t, e, "pi", "--remove"); code != 0 || !strings.Contains(out, "Removed the kwak MCP server") {
+		t.Errorf("remove of kwak's entry: exit %d: %s", code, out)
+	}
+}
+
+// kwak doctor names what it found in Pi's folder that kwak did not write, and an mcp.json that is
+// not a JSON object.
+func TestDoctorPiProblems(t *testing.T) {
+	cases := []struct {
+		name     string
+		ext, mcp string // "" keeps what kwak setup pi --write wrote
+		want     string
+	}{
+		{"a foreign extension", "// mine\n", "", "kwak.ts is an extension kwak did not write"},
+		{"a foreign server", "", `{"mcpServers":{"kwak":{"command":"node","args":["x.mjs"]}}}`, "has an MCP server named kwak that kwak did not write"},
+		{"an invalid mcp.json", "", `[1,2]`, "mcp.json: mcp.json is not valid"},
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		home := filepath.Join(dir, ".pi", "agent")
+		if code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "pi", "--write"); code != 0 {
+			t.Fatal(errOut)
+		}
+		ext, mcp := piTestFiles(home)
+		if c.ext != "" {
+			write(t, ext, c.ext)
+		}
+		if c.mcp != "" {
+			write(t, mcp, c.mcp)
+		}
+		var out bytes.Buffer
+		d := DoctorDeps{Getenv: func(string) string { return "" }, Home: dir, Exe: exe, GOOS: "linux"}
+		d.fill()
+		d.checkPi(&report{w: &out})
+		got := out.String()
+		if strings.Count(got, "warn  pi:") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ok    pi:") {
+			t.Errorf("%s:\n%s", c.name, got)
+		}
+	}
+}

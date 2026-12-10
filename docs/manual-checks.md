@@ -637,12 +637,16 @@ cat "$T/log"
 1. Pass: the run prints `done` and `exit 0`. The log has the hooks `session-start`, `prompt`,
    `stop`, `post-tool`, `stop`, `session-end`, in that order. In each, `folder` is `$T/pi`, and
    `parent` is the same number: Pi's own pid.
-2. Pass: model call 1 ends with `user=KWAK_session-start\n\nKWAK_prompt`. Call 2 ends with
+2. Pass: model call 1 has two messages, `user=hello` and `user=KWAK_prompt`, and no
+   `KWAK_session-start`: one notice, the one of the prompt hook, which stands for the one of the
+   session start too. Call 2 ends with
    `user=KWAK_stop`: the end of the turn continued it once. Call 3 ends with
    `toolResult=probe ok|KWAK_post-tool`: the post-tool text is inside the tool result, not in a
    user message. The second `stop` hook has `"stop_hook_active":true` and adds no fourth call.
 3. A stuck hook: `(cd "$T" && "$OLDPWD/test/pi/run.sh" "$T/pi" "$T/log2" STUB_HANG=prompt)`. Pass:
    `done`, `exit 0`, and about 4 s, not 25: Pi does not wait for a hook that ignores its timeout.
+   In `$T/log2`, model call 1 has `user=hello` and `user=KWAK_session-start`: with no answer from
+   the prompt hook, the notice of the session start is given.
 4. A failed hook: the same with `"$T/log3" STUB_FAIL=stop`. Pass: `done`, `exit 0`, and `$T/log3` has
    one model call, not three: the answer of a hook that exits with an error is not used, so the
    turn is not continued.

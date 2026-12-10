@@ -3770,7 +3770,7 @@ variable, so the process tree finds the session.
 
 | Pi event | kwak event | What the extension does with the text |
 |---|---|---|
-| `session_start` | session-start | keeps it for the first prompt. `source` is `clear` for a new session, `fork` for a fork, `resume` for a reload or a session that already has messages, else `startup` (Pi's reason is `startup` also for `pi --session <id>`) |
+| `session_start` | session-start | keeps it for the first prompt, and gives it there only when the prompt hook has no text of its own: both are the fixed notice, and the prompt's one counts everything that waits. `source` is `clear` for a new session, `fork` for a fork, `resume` for a reload or a session that already has messages, else `startup` (Pi's reason is `startup` also for `pi --session <id>`) |
 | `before_agent_start` (a user prompt) | prompt | returns it as a message, after the user's prompt |
 | `tool_result` | post-tool | appends it to the tool result as a text block. Not run for a tool that another tool called: its result is not in the transcript |
 | `agent_before_settle` | stop | adds it as a message and continues the turn, once per user prompt (DV-3); the next stop of that turn sends `stop_hook_active` true |

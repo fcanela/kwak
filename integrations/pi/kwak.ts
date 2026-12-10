@@ -76,7 +76,7 @@ function runHook(event: string, input: Record<string, unknown>): Promise<string>
 }
 
 export default function (pi: ExtensionAPI) {
-  let startNotice = ""; // kwak's answer to session-start, given with the first prompt
+  let startNotice = ""; // kwak's answer to session-start, given at the first prompt when the prompt hook has none
   let continued = false; // the turn was already continued since the last user prompt
 
   const call = (event: string, name: string, ctx: ExtensionContext, extra: Record<string, unknown> = {}) =>
@@ -99,9 +99,10 @@ export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => {
     if (event.messageType !== "user") return;
     continued = false;
-    const parts = [startNotice, await call("prompt", "UserPromptSubmit", ctx)];
+    // Both are fixed notices, and the prompt's one counts everything that still waits, so it
+    // covers the one of the session start.
+    const content = (await call("prompt", "UserPromptSubmit", ctx)) || startNotice;
     startNotice = "";
-    const content = parts.filter((p, i) => p && parts.indexOf(p) === i).join("\n\n");
     if (content) return { message: { customType: "kwak", content, display: false } };
   });
 

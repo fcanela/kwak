@@ -177,19 +177,22 @@ func (b *IPC) startLocked(ctx context.Context) string {
 	}
 }
 
-// takenForOlder reports whether a hello refused with bad_input is taken for an older listener.
-// A 0.1.0 listener refuses the hello of a harness it does not know that way, and its refusal has
-// no "kwak" field, the listener's own version. The refusal does not say why, so this is a guess:
-// it holds when this kwak knows the harness and the listener does not report a version that is
-// this kwak's or newer.
-func (b *IPC) takenForOlder(h wire.Harness, listener string) bool {
+// olderListener reports whether a listener that refused the hello of harness h with bad_input is
+// taken for an older one. A 0.1.0 listener refuses the hello of a harness it does not know that
+// way. The refusal does not say why, so this is a guess: it holds when this kwak knows the harness
+// and the listener does not report a version that is this kwak's or newer. version is the "kwak"
+// field of the refusal, the listener's own version. No listener sends it in a refusal today
+// (wire.Refuse leaves Ack.Kwak unset), so it is always empty; the check is for a later listener
+// that sets it. `kwak mcp` refuses a harness it does not know at its start, so there the lookup always
+// finds it.
+func olderListener(h wire.Harness, version string) bool {
 	if _, known := harness.Lookup(h); !known {
 		return false
 	}
-	if listener == "" {
+	if version == "" {
 		return true
 	}
-	cmp, err := wire.CompareVersions(listener, wire.Version)
+	cmp, err := wire.CompareVersions(version, wire.Version)
 	return err == nil && cmp < 0
 }
 
@@ -220,7 +223,7 @@ func (b *IPC) connect(ctx context.Context) string {
 	}
 	if !ack.OK {
 		c.Close()
-		if ack.Err == wire.IPCErrBadInput && b.takenForOlder(hello.Harness, ack.Kwak) {
+		if ack.Err == wire.IPCErrBadInput && olderListener(hello.Harness, ack.Kwak) {
 			return TextListenerOlder
 		}
 		return errText(ack.Err)

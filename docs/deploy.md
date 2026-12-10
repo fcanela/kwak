@@ -642,6 +642,10 @@ lists it). A machine paired by an older `kwak` keeps working on both, with no ac
 No tuwunel change, no new registration, no nginx change (the new route is under `/_kwak/v1/`), no
 firewall change.
 
+**Pi sessions:** deploy a registrar built with Pi support before any listener runs a Pi session. An
+older registrar does not know the `pi` harness and refuses the agent request with `bad_request`,
+so the session gets no agent until the registrar is upgraded.
+
 **Taking `test_room` out of `config.json` later:** revoke every test pairing first (`machines`
 shows them with `[test]`). A test pairing on a server with no test room gets no room at all, never
 `#agents`: its agent requests fail with `502 KWAK_HOMESERVER` (`M_NOT_FOUND`).

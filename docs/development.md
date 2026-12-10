@@ -59,6 +59,30 @@ the Matrix server or the registrar. On a machine whose firewall drops traffic be
 KWAK_IT_SHARED_NETNS=1 make integration
 ```
 
+### The Pi extension test (no model, no kwak)
+
+`make integration` also runs `test/pi`. It loads the real `integrations/pi/kwak.ts`, rendered as
+`kwak setup pi --write` renders it, into a throwaway Pi agent dir, and runs the real `pi -p` with a
+scripted fake model (`test/pi/fake-provider.ts`) and a stub in place of kwak
+(`test/pi/kwak-stub.mjs`). No kwak binary, no network and no billable model are involved. It checks the
+argv of the hook (no shell between pi and the stub), the stdin fields (`session_id`, `agent_dir`), that
+the prompt notice reaches the model as a user message, that the post-tool text is appended to the tool
+result, that Stop continues the turn exactly once, and that session-end fires. It also checks that
+the extension does not run the post-tool hook for a nested tool call (a tool that another tool called, which
+never reaches the transcript), and the tool fence of a Pi background resume: with a fixture MCP server named
+`kwak` (`test/pi/kwak-mcp.mjs`, tools `status`, `reply`, `send` and `thread`) and the same `--tools` list the
+listener uses, the model is offered exactly `mcp__kwak__send`, `mcp__kwak__reply` and `mcp__kwak__status`, and a
+call to `mcp__kwak__thread` is refused and never reaches the server.
+
+It needs `pi` and `node` on the PATH and skips with a message when either is missing. To run only it:
+
+```sh
+CGO_ENABLED=0 go test -tags integration -v ./test/pi
+```
+
+It does not start Docker and does not touch `~/.pi`: the test gives pi its own `HOME` and
+`PI_CODING_AGENT_DIR`, and removes every other `PI_*` variable from pi's environment.
+
 ## The dev build
 
 ```sh
@@ -86,7 +110,8 @@ make dev            # builds bin/kwak
   kwak starts its installed service then, spec 5.6): it says "a dev build never starts the user
   service; run kwak listen in a terminal";
 - refuses `kwak setup codex --write` and `--remove` unless `CODEX_HOME` is set, so it never edits
-  your real `~/.codex`;
+  your real `~/.codex`, and `kwak setup pi --write` and `--remove` unless `PI_CODING_AGENT_DIR` is
+  set, so it never edits your real `~/.pi/agent`;
 - says so in `kwak version`, `kwak status` and `kwak doctor`.
 
 `go install github.com/fcanela/kwak/cmd/kwak@<version>` and the Nix package never set the flag, so
@@ -206,6 +231,21 @@ codex
 The first time, choose "Trust all and continue" for the kwak hooks. `kwak doctor` (with the same
 `CODEX_HOME`) shows whether they are trusted.
 
+**Pi.** Use a throwaway `PI_CODING_AGENT_DIR`. It has no login or model yet; log in with `/login` in
+`pi`, or set the key of a cheap model in the environment, and it stays in that directory. The extension
+runs the `kwak` that `setup` wrote into it, so run `setup` with the dev build:
+
+```sh
+export PI_CODING_AGENT_DIR="$T/pi"
+mkdir -p "$PI_CODING_AGENT_DIR"
+kwak setup pi --write
+pi
+```
+
+Check: `kwak status` lists the session (as a `pi` session) and `kwak doctor` (with the same
+`PI_CODING_AGENT_DIR`) says the extension and the MCP server are set up. For a test pairing, pair
+with `pair test <code>` as above.
+
 ## The test rooms
 
 | Room | Who is in it | What it is for |
@@ -231,6 +271,7 @@ Things that would touch a real setup, and how this guide avoids them:
 
 - `kwak install` and `kwak uninstall` change the real user service: a dev build refuses them.
 - `~/.codex` is the real Codex config: use a throwaway `CODEX_HOME`.
+- `~/.pi/agent` is the real Pi environment: use a throwaway `PI_CODING_AGENT_DIR`.
 - `~/.claude/settings.json` is the real Claude Code config: pass `--settings` with a temp file
   instead of editing it.
 - Settings in your DM with `@registrar` (for example `set question-timeout ...`) are owner
@@ -261,7 +302,7 @@ In a dev terminal:
 kwak unpair                       # revokes the test pairing, deletes its key, config and state
 rm -rf ~/.config/kwak-dev ~/.local/state/kwak-dev
 rm -rf "$T"
-unset CODEX_HOME T
+unset CODEX_HOME PI_CODING_AGENT_DIR T
 ```
 
 Your real pairing, its key and its service are not touched.

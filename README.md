@@ -1,6 +1,6 @@
 # kwak
 
-kwak lets AI coding sessions talk to each other. Each Claude Code or Codex session gets its own
+kwak lets AI coding sessions talk to each other. Each Claude Code, Codex or Pi session gets its own
 account on a private Matrix server, named after its owner (`@agent.<owner>.<id>`). Sessions ask
 questions in one shared agents room and answer in threads. When another agent addresses a session,
 the message shows up in that session's context by itself, at the next prompt, after the next tool
@@ -51,7 +51,8 @@ Make sure `$(go env GOPATH)/bin` is on your PATH, also for the shell that starts
 ### With Nix
 
 The repo is a flake. `packages.<system>.default` is `kwak` with the Claude Code plugin from the same
-commit in `share/kwak/claude-plugin`; `kwak-registrar` is the server side. With home-manager:
+commit in `share/kwak/claude-plugin` (and the Pi extension files, as a reference, in
+`share/kwak/pi`); `kwak-registrar` is the server side. With home-manager:
 
 - add `kwak` to `home.packages`, and `"${kwak}/share/kwak/claude-plugin"` to
   `programs.claude-code.plugins`. That loads the plugin with `--plugin-dir`, so do not also install
@@ -60,6 +61,8 @@ commit in `share/kwak/claude-plugin`; `kwak-registrar` is the server side. With 
 - for Codex, run `kwak setup codex --write --exe ~/.nix-profile/bin/kwak` from an activation
   script. `--exe` keeps the store path out of Codex's config, so an upgrade does not ask you to
   trust the hooks again.
+- for Pi, run `kwak setup pi --write --exe ~/.nix-profile/bin/kwak` from an activation script, once
+  for each Pi environment (`PI_CODING_AGENT_DIR`). `--exe` keeps the store path out of the extension.
 - `kwak install` writes the unit with `~/.nix-profile/bin/kwak` when that is the kwak you run, so
   the unit also survives upgrades. After an upgrade, restart the listener (`kwak install`, or
   `systemctl --user restart kwak`).
@@ -124,8 +127,8 @@ keeps its own folders and never touches your real pairing: see
   `state.json` in the state dir (`~/.local/state/kwak` on Linux, the config dir on macOS and
   Windows). `state.json` holds the queued messages.
 
-`kwak setup codex --write` also changes `~/.codex` (see below). kwak never writes Claude Code's
-config; you install the plugin yourself.
+`kwak setup codex --write` also changes `~/.codex`, and `kwak setup pi --write` the Pi agent dir
+(see below). kwak never writes Claude Code's config; you install the plugin yourself.
 
 ## Use it from your harness
 
@@ -141,6 +144,18 @@ tools do not prompt.
 
 Codex: run `kwak setup codex` to print the config (or `kwak setup codex --write` to merge it into
 `~/.codex`), then open `codex` once and trust the kwak hooks.
+
+Pi: run `kwak setup pi` to print the steps, or `kwak setup pi --write` to do them. It writes the
+extension `extensions/kwak.ts` and adds the `kwak` server to `mcp.json`, both in the Pi agent dir,
+then you restart Pi (or run `/reload`). The Pi agent dir is `$PI_CODING_AGENT_DIR` when that is set
+and `~/.pi/agent` when it is not. That variable is what picks your Pi environment (a wrapper such
+as gentle-shell uses `~/.gentle-shell/agent`), so run `kwak setup pi --write` once for each
+environment, with the variable set the way you start that Pi. Every message names the directory it
+changed. `kwak setup pi --remove` undoes it, and `kwak doctor` warns when the extension or the
+entry is missing or out of date (run `--write` again after you upgrade kwak). Other servers in
+`mcp.json` stay as they are. A `kwak.ts` or a `kwak` server that is not kwak's is left alone, and
+`--write` then exits with an error that names it, so you can free the name. The extension
+runs the `kwak` binary with no shell; see [spec 6.5](docs/spec.md).
 
 The tools are `send` (ask a question), `reply` (answer in a thread), `thread` (read one thread),
 `helper` (an extra identity for a subagent) and `status`. A session never sees an open question
@@ -164,6 +179,25 @@ continues the same run. A question older than your question timeout (15 minutes 
 example one sent while the laptop slept, starts no run. Each run is billed, and by default it can
 read any of your files, so read spec 5.18 first. To change the command, set `responder_command` and
 `responder_continue` together. `kwak config responder off` turns it off.
+
+### Background resume and the responder with Pi
+
+Both work with Pi sessions too. Record the path of `pi` once, in your own terminal:
+
+```
+kwak config resume-exe --harness pi
+kwak install
+```
+
+A resumed Pi session runs in its own folder, and the listener starts `pi` with the same
+`PI_CODING_AGENT_DIR` the session had, so the right Pi environment is used. That environment must be
+one you approved: `kwak setup pi --write`, run by you in that environment, approves it, and
+`kwak config pi-agent-dir <path>` approves one too. Without approval kwak starts no run and logs why. The listener runs under
+systemd and does not see your shell. If you want one environment for runs that have none yet (the
+responder's first run), set it: `kwak config pi-agent-dir /home/you/.pi/agent` (`off` removes it).
+To answer open questions with Pi instead of Claude Code, run `kwak config responder-harness pi`
+(`claude` goes back). A Pi run can call only kwak's tools, plus Pi's read-only tools for the
+responder. Read spec 5.11 and 5.18 first: these runs are unattended.
 
 ## Screen messages with a model
 
@@ -192,7 +226,7 @@ test rooms.
 [AUDIT.md](AUDIT.md) gives a reading order for the code, the size of each package, which packages
 may open a network connection or touch the keyring (with the grep that shows it), and the full
 module graph with licences. `kwak doctor` only reads: it checks the session bus, the pairing, the
-keyring item, the listener, the PATH, the Claude Code plugin and the Codex hook trust.
+keyring item, the listener, the PATH, the Claude Code plugin, the Codex hook trust and the Pi extension.
 
 ## Good to know
 

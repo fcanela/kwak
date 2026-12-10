@@ -22,11 +22,11 @@ var Codex = &Harness{
 		}
 		return 2
 	},
-	MetaSession:      true,
-	Budget:           render.BudgetCodex,
-	StopSpeaksAsUser: true,
-	Output:           codexOutput,
-	Reopen:           func(id string) string { return "codex resume " + id },
+	MetaSession: true,
+	Budget:      render.BudgetCodex,
+	UserVoice:   []string{wire.EventStop},
+	Output:      codexOutput,
+	Reopen:      func(id string) string { return "codex resume " + id },
 }
 
 // codexOutput is Claude Code's shape, except at stop: Codex continues the turn only on a block

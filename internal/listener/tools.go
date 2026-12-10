@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -143,7 +142,7 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 			}
 		}
 	}
-	if harness.Get(c.harness).MetaSession && meta != "" {
+	if l.harnessOf(c.harness).MetaSession && meta != "" {
 		for _, s := range cands {
 			if s.SessionID == meta {
 				return s
@@ -188,7 +187,7 @@ func (l *Listener) identity(s *session, as, metaThread string) (string, string) 
 		}
 		return "", "you have no helper named " + as + "; create it with the helper tool"
 	}
-	if harness.Get(s.Harness).MetaSession && metaThread != "" && metaThread != s.SessionID {
+	if l.harnessOf(s.Harness).MetaSession && metaThread != "" && metaThread != s.SessionID {
 		for n, h := range s.Helpers {
 			if h.Bound == metaThread && h.UserID != "" {
 				return n, ""
@@ -762,7 +761,7 @@ func (l *Listener) toolHelper(ctx context.Context, s *session, req wire.ToolRequ
 	if e != "" {
 		return fail(e)
 	}
-	if harness.Get(s.Harness).MetaSession && req.MetaThread != "" && req.MetaThread != s.SessionID {
+	if l.harnessOf(s.Harness).MetaSession && req.MetaThread != "" && req.MetaThread != s.SessionID {
 		l.mu.Lock()
 		l.bindLocked(s, a.Name, req.MetaThread)
 		l.mu.Unlock()

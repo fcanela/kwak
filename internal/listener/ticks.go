@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
@@ -200,7 +199,7 @@ const resumePrompt = "kwak resumed this session in the background because other 
 // resume are skipped (Codex, DV-14).
 // A responder record runs for every message it gets while the responder is on (5.18).
 func (l *Listener) resumeTriggerLocked(s *session, r render.Reason, ownThread bool) {
-	if s.Ended == nil || s.Tools || !canRun(s) || s.ResumeDue != nil {
+	if s.Ended == nil || s.Tools || !l.canRun(s) || s.ResumeDue != nil {
 		return
 	}
 	l.checkMu.Lock()
@@ -293,7 +292,7 @@ func (l *Listener) startResume(key string) {
 		l.mu.Unlock()
 	}
 	switch {
-	case s.Ended == nil || s.Tools || !canRun(s) || s.waiting() == 0 || err != nil:
+	case s.Ended == nil || s.Tools || !l.canRun(s) || s.waiting() == 0 || err != nil:
 		l.mu.Unlock()
 		return
 	case s.Responder && !live.Responder:
@@ -423,15 +422,15 @@ func (l *Listener) startResume(key string) {
 
 // canRun reports whether kwak can run s in the background: a responder record always (its
 // command says how), a session only when its harness can be resumed (Codex cannot yet, DV-14).
-func canRun(s *session) bool {
-	return s.Responder || harness.Get(s.Harness).Resume != nil
+func (l *Listener) canRun(s *session) bool {
+	return s.Responder || l.harnessOf(s.Harness).Resume != nil
 }
 
 // runPlan is the argv, the environment change and the time limit of the next run of s, or why it
 // cannot run. c is config.json as read now; resume_exe is read at start and at reload, as before
 // decision 46. The run gets the session's harness folders (5.11), each checked now.
 func (l *Listener) runPlan(s *session, c *MachineConfig) (argv []string, env map[string]string, limit time.Duration, why string) {
-	h := harness.Get(s.Harness)
+	h := l.harnessOf(s.Harness)
 	for _, name := range h.FolderEnv {
 		if v := s.Env[name]; v != "" && !l.cfg.CheckFolder(v) {
 			return nil, nil, 0, name + " " + v + " is not a folder of this user that others cannot write"
@@ -446,7 +445,7 @@ func (l *Listener) runPlan(s *session, c *MachineConfig) (argv []string, env map
 		c = l.conf.Load()
 	}
 	if s.Responder {
-		argv, err := responderArgv(c, exes, s)
+		argv, err := responderArgv(c, exes, s, h, l.harnessOf(wire.HarnessClaude))
 		if err != nil {
 			return nil, nil, 0, err.Error()
 		}

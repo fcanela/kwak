@@ -89,9 +89,9 @@ func EnsureResponderDir(dir string) error {
 // at start like for background resume: {exe} is the path of the session's harness and {claude}
 // the path of claude. The two commands are set together or not at all, so a follow-up never runs
 // kwak's command after the user's (Q67).
-func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session) ([]string, error) {
+func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session, h, claude *harness.Harness) ([]string, error) {
 	var first, cont []string
-	if d := harness.Get(s.Harness).Responder; d != nil {
+	if d := h.Responder; d != nil {
 		first, cont = d.First, d.Continue
 	}
 	if c != nil && (len(c.ResponderCommand) > 0 || len(c.ResponderContinue) > 0) {
@@ -116,15 +116,15 @@ func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session) (
 	if c != nil && c.ResponderPrompt != "" {
 		prompt = c.ResponderPrompt
 	}
-	exe, claude := exes[s.Harness], exes[wire.HarnessClaude]
-	fill := strings.NewReplacer("{exe}", exe, "{claude}", claude, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
+	exe, claudeExe := exes[s.Harness], exes[wire.HarnessClaude]
+	fill := strings.NewReplacer("{exe}", exe, "{claude}", claudeExe, "{prompt}", prompt, "{session}", s.SessionID, "{dir}", s.Cwd)
 	argv := make([]string, len(tmpl))
 	for i, a := range tmpl {
 		if strings.Contains(a, "{exe}") && exe == "" {
-			return nil, errors.New(noExeText(s.Harness))
+			return nil, errors.New(noExeText(h))
 		}
-		if strings.Contains(a, "{claude}") && claude == "" {
-			return nil, errors.New(noExeText(wire.HarnessClaude))
+		if strings.Contains(a, "{claude}") && claudeExe == "" {
+			return nil, errors.New(noExeText(claude))
 		}
 		argv[i] = fill.Replace(a)
 	}
@@ -135,9 +135,8 @@ func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session) (
 }
 
 // noExeText says that resume_exe has no path for harness h, and how to record one.
-func noExeText(h wire.Harness) string {
-	hs := harness.Get(h)
-	return "no path of " + hs.BinaryName() + ": run " + hs.ResumeExeCommand()
+func noExeText(h *harness.Harness) string {
+	return "no path of " + h.BinaryName() + ": run " + h.ResumeExeCommand()
 }
 
 // asksResponder reports whether an open question from sender is one for the responder: it comes
@@ -189,7 +188,7 @@ func (l *Listener) responderLocked(ev matrix.Event, ds []Delivery) {
 		l.checkMu.Unlock()
 		// The record keeps its harness and folders, so a follow-up runs where the session is.
 		key := sessionKey(h, sid)
-		s := &session{Key: key, Harness: h, SessionID: sid, Cwd: dir, Env: harness.Get(h).KeepFolders(env),
+		s := &session{Key: key, Harness: h, SessionID: sid, Cwd: dir, Env: l.harnessOf(h).KeepFolders(env),
 			Responder: true, Agent: l.respUser, Helpers: map[string]*helper{}, Started: now, Ended: &now}
 		s.Inbox.init()
 		l.st.Sessions[key] = s

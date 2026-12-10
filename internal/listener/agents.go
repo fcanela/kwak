@@ -7,7 +7,6 @@ import (
 	"net"
 	"time"
 
-	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -166,7 +165,7 @@ func (l *Listener) agentCall(h wire.Harness, sid, helper string) (wire.Agent, er
 	ctx, cancel := context.WithTimeout(l.bg, 30*time.Second)
 	defer cancel()
 	return l.d.Registrar.Agent(ctx, wire.AgentRequest{
-		RequestID: l.randomHex(16), Harness: h, Session: harness.Get(h).SessionKey(sid), Helper: helper,
+		RequestID: l.randomHex(16), Harness: h, Session: l.harnessOf(h).SessionKey(sid), Helper: helper,
 	})
 }
 

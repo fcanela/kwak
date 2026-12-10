@@ -21,6 +21,11 @@ func TestEveryHarnessIsComplete(t *testing.T) {
 			t.Errorf("%q is listed twice", h.Name)
 		}
 		seen[h.Name] = true
+		for _, ev := range h.UserVoice {
+			if !wire.ValidEvent(ev) || ev == wire.EventPostTool {
+				t.Errorf("%q speaks as the user at %q", h.Name, ev)
+			}
+		}
 		if h.ToolPrefix == "" || h.StartDepth == nil || h.Output == nil || h.Reopen == nil || h.Budget <= 0 {
 			t.Errorf("%q misses a required field: %+v", h.Name, h)
 		}
@@ -52,9 +57,16 @@ func TestLookupAndGetOfAnUnknownName(t *testing.T) {
 		t.Fatal("unknown harness found")
 	}
 	g := Get("gemini")
-	if g.Name != "gemini" || !g.StopSpeaksAsUser || g.Resume != nil || g.Output != nil || g.Reopen != nil ||
-		g.MetaSession || g.Budget <= 0 {
+	if g.Name != "gemini" || g.Resume != nil || g.Output != nil || g.Reopen != nil || g.MetaSession || g.Budget <= 0 {
 		t.Fatalf("Get of an unknown name %+v", g)
+	}
+	for _, ev := range []string{wire.EventSessionStart, wire.EventPrompt, wire.EventStop} {
+		if !g.SpeaksAsUser(ev) {
+			t.Errorf("an unknown harness prints %s as context", ev)
+		}
+	}
+	if g.SpeaksAsUser(wire.EventPostTool) {
+		t.Error("an unknown harness has no event left to deliver at")
 	}
 	if p := g.Probe(chain(5), "linux", true); len(p) != 2 {
 		t.Fatalf("probe %v", p)
@@ -194,5 +206,11 @@ func TestClaudeScreen(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("screen command misses %s: %s", want, got)
 		}
+	}
+}
+
+func TestUserVoice(t *testing.T) {
+	if Claude.SpeaksAsUser(wire.EventStop) || !Codex.SpeaksAsUser(wire.EventStop) || Codex.SpeaksAsUser(wire.EventPrompt) {
+		t.Fatal("Claude speaks as the user nowhere, Codex only at stop (DV-4)")
 	}
 }

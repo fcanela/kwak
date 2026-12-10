@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fcanela/kwak/internal/check"
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/matrix"
 	"github.com/fcanela/kwak/internal/paths"
 	"github.com/fcanela/kwak/internal/proc"
@@ -96,6 +97,8 @@ type Config struct {
 	CheckDir   func(string) bool    // the cwd check of 5.6; default: absolute, clean, an existing directory
 	// CheckFolder checks a harness folder a run is given (5.11); default: paths.UserDir.
 	CheckFolder func(string) bool
+	// Harnesses are the harnesses this listener serves; nil is harness.All.
+	Harnesses []*harness.Harness
 }
 
 // ConfigVersion is the config.json version this kwak writes.
@@ -251,6 +254,9 @@ func New(cfg Config, stateDir string, d Deps) (*Listener, error) {
 	}
 	if cfg.CheckFolder == nil {
 		cfg.CheckFolder = paths.UserDir
+	}
+	if cfg.Harnesses == nil {
+		cfg.Harnesses = harness.All
 	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, err

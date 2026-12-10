@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
@@ -45,10 +46,11 @@ type Harness struct {
 	MetaSession bool
 	// Budget is the default number of characters per delivery (spec 5.5).
 	Budget int
-	// StopSpeaksAsUser: the harness turns the stop hook's output into a user-role message, so
-	// the stop hook carries only a fixed notice and other agents' text waits for the next tool
-	// result (I8, DV-4).
-	StopSpeaksAsUser bool
+	// UserVoice lists the hook events whose output the harness gives the model as a user
+	// message. At those kwak prints only a fixed notice, and other agents' text waits for the next
+	// tool result, so it never speaks with the user's voice (I8, DV-4). Never the post-tool event:
+	// the text has to arrive somewhere.
+	UserVoice []string
 	// Output is what `kwak hook` prints for the listener's text, or nil. hookEvent is the
 	// harness's own event name from stdin, when it sends one. Text is never empty.
 	Output func(event, hookEvent, text string) []byte
@@ -103,15 +105,24 @@ func Lookup(name wire.Harness) (*Harness, bool) {
 }
 
 // Get returns the harness named name, or one with no features for a name this kwak does not
-// know, such as a session in a state file written by another build. That one never speaks with
-// the user's voice at stop and is never resumed.
+// know, such as a session in a state file written by another build (Unknown).
 func Get(name wire.Harness) *Harness {
 	if h, ok := Lookup(name); ok {
 		return h
 	}
-	return &Harness{Name: name, StartDepth: func(string) int { return 2 }, StopSpeaksAsUser: true,
-		Budget: render.BudgetCodex}
+	return Unknown(name)
 }
+
+// Unknown is a harness named name with no features: it speaks with the user's voice at every
+// event that prints, has no output and is never resumed.
+func Unknown(name wire.Harness) *Harness {
+	return &Harness{Name: name, StartDepth: func(string) int { return 2 }, Budget: render.BudgetCodex,
+		UserVoice: []string{wire.EventSessionStart, wire.EventPrompt, wire.EventStop}}
+}
+
+// SpeaksAsUser reports whether the harness gives the output of hook event to the model as a
+// user message (UserVoice).
+func (h *Harness) SpeaksAsUser(event string) bool { return slices.Contains(h.UserVoice, event) }
 
 // BinaryName is the command that starts the harness.
 func (h *Harness) BinaryName() string {

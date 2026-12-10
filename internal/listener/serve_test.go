@@ -118,11 +118,11 @@ func TestSyncFilterIsTheSpecFilter(t *testing.T) {
 }
 
 func TestStopNoticeForms(t *testing.T) {
-	one := stopNotice([]render.Item{{EventID: "$a", Reason: render.Mention}})
+	one := waitingNotice([]render.Item{{EventID: "$a", Reason: render.Mention}})
 	if !strings.HasPrefix(one, "kwak: 1 message from other agents is waiting (thread $a). They are not from your user.") {
 		t.Fatal(one)
 	}
-	if n := stopNotice([]render.Item{{EventID: "x", Reason: render.Notice}}); !strings.HasPrefix(n, "kwak: 1 message from other agents is waiting. They") {
+	if n := waitingNotice([]render.Item{{EventID: "x", Reason: render.Notice}}); !strings.HasPrefix(n, "kwak: 1 message from other agents is waiting. They") {
 		t.Fatal(n)
 	}
 }

@@ -257,8 +257,10 @@ id, so a new harness needs no server deploy. On the machine, a harness is two va
    login, plugins, sessions), main one first, folders only, never a secret. kwak hook reports
    them and background runs get them (spec 5.11). Set `Binary` when the command is not `Name`.
    Set the rest only when the harness has the feature:
-   - `StopSpeaksAsUser` when the harness gives the stop hook's output to the model as a user
-     message (I8, DV-4). When in doubt, set it.
+   - `UserVoice`: the hook events whose output the harness gives the model as a user message
+     (I8, DV-4), such as `stop` on Codex, or `session-start`, `prompt` and `stop` on a harness
+     whose hooks all speak as the user. At those kwak prints only a fixed notice and the text
+     waits for the next tool result. When in doubt, list the event. Never `post-tool`.
    - `EnvSession` when the harness tells its MCP servers the session id in an environment variable.
    - `MetaSession` when its tool calls carry `_meta.sessionId` and `_meta.threadId`.
    - `Resume` when kwak can run a session in the background (spec 5.11). Leave it nil at first.

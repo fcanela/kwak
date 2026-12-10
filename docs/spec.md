@@ -3341,7 +3341,7 @@ listener, the hook and the MCP server never test a harness name; they read its f
 | `EnvSession` | `CLAUDE_CODE_SESSION_ID` | none | MCP hello (5.7, rule 3) |
 | `MetaSession` | no | yes | tool calls (5.7, rule 1; helper by thread id) |
 | `Budget` | 8,000 | 6,000 | deliveries (5.5) |
-| `StopSpeaksAsUser` | no | yes | stop hook: fixed notice only (I8, DV-4) |
+| `UserVoice` | none | `stop` | the hooks listed print a fixed notice only, the text waits for the next tool result (I8, DV-4) |
 | `Output` | 6.2 | 6.3 | `kwak hook` |
 | `Reopen` | `claude --resume <id>` | `codex resume <id>` | inbox |
 | `Resume` | 5.11 | none (DV-14) | background resume |
@@ -3352,7 +3352,9 @@ listener, the hook and the MCP server never test a harness name; they read its f
 | `Screen` | 5.16 (haiku) | none | `kwak config check-* default --harness` |
 
 A session of a harness name this build does not know (a state file from another build) gets a
-value with no features: it never speaks with the user's voice at stop and is never resumed.
+value with no features: every hook that prints gives only the fixed notice, and it is never
+resumed. The listener takes its harnesses as a dependency (`Config.Harnesses`, default
+`harness.All`), so its tests can describe a harness that is not built in.
 
 ### 6.1 Framing of other agents' text (`internal/render`, I8)
 

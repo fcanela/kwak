@@ -36,10 +36,29 @@ func intersects(a, b []proc.ID) bool {
 	return false
 }
 
+// harnessOf is what the listener knows about harness h: its entry in cfg.Harnesses, else one with
+// no features (harness.Unknown), as for a session in a state file of another build.
+func (l *Listener) harnessOf(h wire.Harness) *harness.Harness {
+	if hs, ok := l.knows(h); ok {
+		return hs
+	}
+	return harness.Unknown(h)
+}
+
+// knows returns harness h when this listener serves it.
+func (l *Listener) knows(h wire.Harness) (*harness.Harness, bool) {
+	for _, hs := range l.cfg.Harnesses {
+		if hs.Name == h {
+			return hs, true
+		}
+	}
+	return nil, false
+}
+
 // probe is the part of a caller chain that may be a harness process (spec 5.7). start is for a
 // session's start.
-func probe(chain []proc.ID, h wire.Harness, start bool) []proc.ID {
-	return harness.Get(h).Probe(chain, runtime.GOOS, start)
+func (l *Listener) probe(chain []proc.ID, h wire.Harness, start bool) []proc.ID {
+	return l.harnessOf(h).Probe(chain, runtime.GOOS, start)
 }
 
 func (l *Listener) newer(clientVersion string) bool {
@@ -58,7 +77,7 @@ func (l *Listener) budget(h wire.Harness) int {
 	if b := l.cfg.Budget[h]; b > 0 {
 		return b
 	}
-	return harness.Get(h).Budget
+	return l.harnessOf(h).Budget
 }
 
 // short drops ":<server_name>" from a local mxid, as deliveries and tool texts show it.
@@ -80,7 +99,8 @@ func (l *Listener) hookOp(req wire.HookRequest, chain []proc.ID, claimed bool) w
 	if req.Event == wire.EventSessionStart && req.Cwd == "" {
 		cwdOK = false
 	}
-	if err != nil || !cwdOK || !knownHarness(req.Harness) || !wire.ValidEvent(req.Event) {
+	_, known := l.knows(req.Harness)
+	if err != nil || !cwdOK || !known || !wire.ValidEvent(req.Event) {
 		l.log.Info("hook refused: bad input", "event", req.Event)
 		return refuse(wire.IPCErrBadInput)
 	}
@@ -156,7 +176,7 @@ func (l *Listener) findLocked(key string, chain []proc.ID) *session {
 // inTree reports whether the caller's chain reaches the session's harness process, or one of its
 // candidates while none is recorded.
 func (l *Listener) inTree(s *session, chain []proc.ID) bool {
-	p := probe(chain, s.Harness, false)
+	p := l.probe(chain, s.Harness, false)
 	return s.HarnessProc != nil && containsID(p, *s.HarnessProc) || s.HarnessProc == nil && intersects(s.Candidates, p)
 }
 
@@ -195,7 +215,7 @@ func (l *Listener) touchLocked(s *session, now time.Time, hook bool) (ensure, pi
 // startLocked registers a session, or takes over a known one, as its SessionStart. drain delivers its
 // inbox now.
 func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []proc.ID, claimed bool, now time.Time, drain bool) (string, int, []string) {
-	cands := probe(chain, req.Harness, true)
+	cands := l.probe(chain, req.Harness, true)
 	if len(cands) == 0 {
 		l.log.Info("session start without a caller chain", "session", key)
 		return "", 0, nil
@@ -211,7 +231,7 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 			s.HarnessProc, s.Tools = nil, false
 		}
 		s.Candidates, s.Claimed = cands, claimed
-		s.Env = harness.Get(req.Harness).KeepFolders(req.Env)
+		s.Env = l.harnessOf(req.Harness).KeepFolders(req.Env)
 		s.LastHook, s.LastUse, s.Active = now, now, true
 		l.attachLocked(s)
 		if req.Source == "compact" {
@@ -226,7 +246,7 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 	} else {
 		s = &session{Key: key, Harness: req.Harness, SessionID: id, Cwd: req.Cwd, Candidates: cands,
 			Claimed: claimed, Helpers: map[string]*helper{}, Started: now, LastHook: now, LastUse: now, Active: true,
-			Env: harness.Get(req.Harness).KeepFolders(req.Env)}
+			Env: l.harnessOf(req.Harness).KeepFolders(req.Env)}
 		s.Inbox.init()
 		if req.Source == "clear" || req.Source == "fork" {
 			for _, o := range l.st.Sessions {
@@ -246,6 +266,9 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 	l.changedLocked()
 	if !drain || len(s.Inbox.Items) == 0 {
 		return "", 0, ensures
+	}
+	if l.harnessOf(req.Harness).SpeaksAsUser(wire.EventSessionStart) {
+		return waitingNotice(s.Inbox.Items), len(s.Inbox.Items), ensures
 	}
 	text, more := l.drainLocked(s, "", &s.Inbox, s.Agent, now)
 	return text, more, ensures
@@ -306,7 +329,7 @@ func (l *Listener) deliveryHookLocked(req wire.HookRequest, key string, chain []
 		pings = append(pings, key)
 	}
 	if req.Event == wire.EventPostTool && req.AgentID != "" {
-		if t, ok := harness.Get(req.Harness).Tool(req.ToolName); ok && t == wire.ToolHelper {
+		if t, ok := l.harnessOf(req.Harness).Tool(req.ToolName); ok && t == wire.ToolHelper {
 			var in struct {
 				Name string `json:"name"`
 			}
@@ -322,13 +345,11 @@ func (l *Listener) deliveryHookLocked(req wire.HookRequest, key string, chain []
 	if q == nil || len(q.Items) == 0 {
 		return "", 0, ensures, pings
 	}
-	if req.Event == wire.EventStop {
-		if req.StopHookActive {
-			return "", 0, ensures, pings
-		}
-		if harness.Get(s.Harness).StopSpeaksAsUser {
-			return stopNotice(q.Items), len(q.Items), ensures, pings
-		}
+	if req.Event == wire.EventStop && req.StopHookActive {
+		return "", 0, ensures, pings
+	}
+	if l.harnessOf(s.Harness).SpeaksAsUser(req.Event) {
+		return waitingNotice(q.Items), len(q.Items), ensures, pings
 	}
 	text, more = l.drainLocked(s, helper, q, me, now)
 	return text, more, ensures, pings
@@ -460,8 +481,10 @@ func (q *queue) add(it render.Item) bool {
 	return true
 }
 
-// stopNotice is the fixed Codex end-of-turn notice (spec 6.3, DV-4). It carries no room text.
-func stopNotice(items []render.Item) string {
+// waitingNotice is the fixed notice of a hook whose output the harness gives the model as a user
+// message (harness UserVoice), such as Codex's end of turn (spec 6.3, DV-4). It carries no room
+// text, only the count and the thread ids.
+func waitingNotice(items []render.Item) string {
 	var threads []string
 	seen := map[string]bool{}
 	for _, it := range items {

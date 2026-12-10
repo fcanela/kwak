@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/wire"
@@ -91,7 +90,11 @@ func (l *Listener) serveConn(nc net.Conn) {
 			return
 		case wire.OpMCPHello:
 			var m wire.MCPHello
-			if wire.Decode(line, &m) != nil || !knownHarness(m.Harness) {
+			if wire.Decode(line, &m) != nil {
+				c.write(wire.Refuse(wire.IPCErrBadInput))
+				continue
+			}
+			if _, known := l.knows(m.Harness); !known {
 				c.write(wire.Refuse(wire.IPCErrBadInput))
 				continue
 			}
@@ -319,7 +322,7 @@ func (l *Listener) inbox() wire.InboxResponse {
 			continue
 		}
 		cmd := ""
-		h := harness.Get(s.Harness)
+		h := l.harnessOf(s.Harness)
 		if h.Reopen != nil {
 			cmd = h.Reopen(s.SessionID)
 			// The session lives in its folders: name them, as a shell takes them.
@@ -338,10 +341,4 @@ func (l *Listener) inbox() wire.InboxResponse {
 		})
 	}
 	return r
-}
-
-// knownHarness reports whether this kwak runs in harness h.
-func knownHarness(h wire.Harness) bool {
-	_, ok := harness.Lookup(h)
-	return ok
 }

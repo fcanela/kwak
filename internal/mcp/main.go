@@ -22,7 +22,7 @@ const EnvClaudeSession = "CLAUDE_CODE_SESSION_ID"
 // MainFunc is the shape of a kwak subcommand.
 type MainFunc func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 
-// NewMain returns `kwak mcp --harness <claude|codex>`. procs is read only on Windows, for the
+// NewMain returns `kwak mcp --harness <claude|codex|pi>`. procs is read only on Windows, for the
 // chain the client sends. start starts the listener at a send that finds it down (IPC.Start).
 func NewMain(procs proc.Reader, start func() error) MainFunc {
 	chain := proc.ClientChain(runtime.GOOS, procs)
@@ -35,13 +35,13 @@ func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv f
 	socket func() (string, error), chain func() []proc.ID, start func() error) int {
 	fs := flag.NewFlagSet("kwak mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := fs.String("harness", "", "claude or codex")
+	harness := fs.String("harness", "", "claude, codex or pi")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	h := wire.Harness(*harness)
 	if !wire.ValidHarness(h) || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: kwak mcp --harness <claude|codex>")
+		fmt.Fprintln(stderr, "usage: kwak mcp --harness <claude|codex|pi>")
 		return 2
 	}
 	b := &IPC{

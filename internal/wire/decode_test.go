@@ -3,6 +3,8 @@ package wire
 import (
 	"encoding/json"
 	"errors"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -127,6 +129,10 @@ func TestToolFromName(t *testing.T) {
 		{HarnessClaude, "mcp__plugin_kwak_kwak__helper", "helper", true},
 		{HarnessClaude, "mcp__plugin_kwak_kwak__send", "send", true},
 		{HarnessCodex, "mcp__kwak__thread", "thread", true},
+		{HarnessPi, "mcp__kwak__thread", "thread", true},
+		{HarnessPi, "mcp__kwak__helper", "helper", true},
+		{HarnessPi, "mcp__plugin_kwak_kwak__helper", "", false},
+		{HarnessClaude, "mcp__kwak__helper", "", false},
 		{HarnessCodex, "mcp__plugin_kwak_kwak__helper", "", false},
 		{HarnessClaude, "mcp__kwak__helper", "", false},
 		{HarnessClaude, "mcp__plugin_kwak_kwak__rm", "", false},
@@ -140,7 +146,7 @@ func TestToolFromName(t *testing.T) {
 			t.Errorf("ToolFromName(%q, %q) = %q, %v", c.h, c.name, got, ok)
 		}
 	}
-	for _, h := range []Harness{HarnessClaude, HarnessCodex} {
+	for _, h := range []Harness{HarnessClaude, HarnessCodex, HarnessPi} {
 		for _, tool := range Tools {
 			if got, ok := ToolFromName(h, ToolPrefix(h)+tool); !ok || got != tool {
 				t.Errorf("%s %s does not round-trip", h, tool)
@@ -185,6 +191,63 @@ func TestParseHookStdin(t *testing.T) {
 		if _, _, err := ParseHookStdin(c.h, c.event, []byte(c.stdin)); err == nil {
 			t.Errorf("ParseHookStdin(%q, %q, %q) accepted", c.h, c.event, c.stdin)
 		}
+	}
+}
+
+// agent_dir is read only for pi, and only when it is an absolute path (decision D5).
+func TestParseHookStdinAgentDir(t *testing.T) {
+	sid := "01a25c41-4424-70fa-9f7c-0d0fa573912a"
+	// Paths of the OS the test runs on: on Windows an absolute path has a drive, and its JSON has
+	// escaped backslashes.
+	root, sep := "/", "/"
+	if runtime.GOOS == "windows" {
+		root, sep = `C:\`, `\`
+	}
+	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	home := root + strings.Join([]string{"home", "u", ".pi", "agent"}, sep)
+	ab := root + "a" + sep + "b"
+	for _, c := range []struct {
+		name  string
+		h     Harness
+		stdin string
+		want  string
+	}{
+		{"pi absolute", HarnessPi, `{"session_id":"` + sid + `","agent_dir":` + q(home) + `}`, home},
+		{"pi absolute, unknown fields", HarnessPi, `{"agent_dir":` + q(ab) + `,"x":1}`, ab},
+		{"pi relative", HarnessPi, `{"agent_dir":".pi/agent"}`, ""},
+		{"pi dotdot", HarnessPi, `{"agent_dir":` + q(root+"a"+sep+".."+sep+"b") + `}`, ""},
+		{"pi double slash", HarnessPi, `{"agent_dir":` + q(root+"a"+sep+sep+"b") + `}`, ""},
+		{"pi trailing slash", HarnessPi, `{"agent_dir":` + q(ab+sep) + `}`, ""},
+		{"pi newline", HarnessPi, `{"agent_dir":` + q(ab+"\n") + `}`, ""},
+		{"pi nul", HarnessPi, `{"agent_dir":` + q(ab+"\x00c") + `}`, ""},
+		{"pi tilde", HarnessPi, `{"agent_dir":"~/.pi/agent"}`, ""},
+		{"pi empty", HarnessPi, `{"agent_dir":""}`, ""},
+		{"pi absent", HarnessPi, `{}`, ""},
+		{"pi wrong type", HarnessPi, `{"agent_dir":7}`, ""},
+		{"claude ignores it", HarnessClaude, `{"agent_dir":` + q(home) + `}`, ""},
+		{"codex ignores it", HarnessCodex, `{"agent_dir":` + q(home) + `}`, ""},
+	} {
+		r, _, err := ParseHookStdin(c.h, EventSessionStart, []byte(c.stdin))
+		if err != nil || r.AgentDir != c.want {
+			t.Errorf("%s: AgentDir = %q, %v; want %q", c.name, r.AgentDir, err, c.want)
+		}
+	}
+	// Only the native rule decides: a drive-less "/x" is absolute on unix and not on Windows.
+	want := ""
+	if filepath.IsAbs("/x") {
+		want = "/x"
+	}
+	if r, _, _ := ParseHookStdin(HarnessPi, EventSessionStart, []byte(`{"agent_dir":"/x"}`)); r.AgentDir != want {
+		t.Errorf("drive-less /x: AgentDir = %q, want %q", r.AgentDir, want)
+	}
+	ar := root + "a"
+	r, _, _ := ParseHookStdin(HarnessPi, EventSessionStart, []byte(`{"session_id":"`+sid+`","cwd":"/w","source":"startup","agent_dir":`+q(ar)+`}`))
+	if got := mustJSON(t, r); !strings.Contains(got, `"agent_dir":`+q(ar)) {
+		t.Errorf("agent_dir missing from the request: %s", got)
+	}
+	r, _, _ = ParseHookStdin(HarnessClaude, EventSessionStart, []byte(`{"session_id":"`+sid+`"}`))
+	if got := mustJSON(t, r); strings.Contains(got, "agent_dir") {
+		t.Errorf("empty agent_dir is encoded: %s", got)
 	}
 }
 
@@ -239,7 +302,7 @@ func mustJSON(t *testing.T, v any) string {
 }
 
 func TestValidHarnessAndEvent(t *testing.T) {
-	if !ValidHarness(HarnessClaude) || !ValidHarness(HarnessCodex) || ValidHarness("") || ValidHarness("Claude") {
+	if !ValidHarness(HarnessClaude) || !ValidHarness(HarnessCodex) || !ValidHarness(HarnessPi) || ValidHarness("pi ") || ValidHarness("Pi") || ValidHarness("") || ValidHarness("Claude") {
 		t.Error("ValidHarness")
 	}
 	for _, e := range []string{EventSessionStart, EventPrompt, EventPostTool, EventStop, EventSubagentStop, EventSessionEnd} {

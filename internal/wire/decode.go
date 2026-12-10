@@ -107,7 +107,9 @@ func parseVersion(s string) ([3]int, error) {
 }
 
 // ValidHarness reports whether h is a supported harness.
-func ValidHarness(h Harness) bool { return h == HarnessClaude || h == HarnessCodex }
+func ValidHarness(h Harness) bool {
+	return h == HarnessClaude || h == HarnessCodex || h == HarnessPi
+}
 
 // ValidEvent reports whether e is a kwak hook event.
 func ValidEvent(e string) bool {
@@ -130,6 +132,7 @@ type hookStdin struct {
 	ToolName       json.RawMessage `json:"tool_name"`
 	ToolInput      json.RawMessage `json:"tool_input"`
 	HookEventName  json.RawMessage `json:"hook_event_name"`
+	AgentDir       json.RawMessage `json:"agent_dir"`
 }
 
 // field decodes raw into v and leaves v zero when raw is absent or of another type.
@@ -168,6 +171,12 @@ func ParseHookStdin(h Harness, event string, stdin []byte) (HookRequest, string,
 		StopHookActive: field[bool](in.StopHookActive),
 		ToolName:       field[string](in.ToolName),
 	}
+	if h == HarnessPi {
+		// Only Pi's extension sends it, and only an absolute path can name a directory later.
+		if d := field[string](in.AgentDir); ValidAgentDir(d) {
+			r.AgentDir = d
+		}
+	}
 	if _, ok := ToolFromName(h, r.ToolName); ok && field[map[string]json.RawMessage](in.ToolInput) != nil {
 		r.ToolInput = in.ToolInput
 	}
@@ -191,7 +200,7 @@ func ToolPrefix(h Harness) string {
 	switch h {
 	case HarnessClaude:
 		return "mcp__plugin_kwak_kwak__"
-	case HarnessCodex:
+	case HarnessCodex, HarnessPi:
 		return "mcp__kwak__"
 	}
 	return ""

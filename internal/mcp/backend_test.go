@@ -306,6 +306,8 @@ func TestMainHello(t *testing.T) {
 	}{
 		{"claude", nil, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"claude","env_session":"` + wiretest.ClaudeSession + `","chain":null}`},
 		{"codex", func() []proc.ID { return chain }, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"codex","env_session":"","chain":[{"pid":5120,"start":3},{"pid":4400,"start":2}]}`},
+		// Pi binds by ancestry alone: the Claude env var is never sent for it.
+		{"pi", func() []proc.ID { return chain }, `{"v":1,"kwak":"0.1.0","op":"mcp_hello","harness":"pi","env_session":"","chain":[{"pid":5120,"start":3},{"pid":4400,"start":2}]}`},
 	} {
 		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status"}}` + "\n"
 		var out, errOut bytes.Buffer
@@ -322,6 +324,12 @@ func TestMainHello(t *testing.T) {
 }
 
 func TestMainUsage(t *testing.T) {
+	var e bytes.Buffer
+	mainWith([]string{"--harness", "vim"}, strings.NewReader(""), &bytes.Buffer{}, &e, os.Getenv,
+		func() (string, error) { return "", errors.New("unused") }, nil, nil)
+	if !strings.Contains(e.String(), "<claude|codex|pi>") {
+		t.Errorf("usage does not list pi: %q", e.String())
+	}
 	for _, args := range [][]string{nil, {"--harness", "vim"}, {"--harness"}, {"--harness", "claude", "x"}, {"--bogus"}} {
 		var errOut bytes.Buffer
 		code := mainWith(args, strings.NewReader(""), &bytes.Buffer{}, &errOut, os.Getenv,

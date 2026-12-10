@@ -97,6 +97,13 @@ func TestCandidates(t *testing.T) {
 			"agent.mallory.98ddad1779f08261713321e78fea",
 			"agent.mallory.01a198ddad1779f08261713321e78fea",
 		}},
+		{"mallory", HarnessPi, v7, []string{
+			"agent.mallory.8261713321e78fea",
+			"agent.mallory.79f08261713321e78fea",
+			"agent.mallory.ad1779f08261713321e78fea",
+			"agent.mallory.98ddad1779f08261713321e78fea",
+			"agent.mallory.01a198ddad1779f08261713321e78fea",
+		}},
 		{"b0b_x-1", HarnessClaude, v7, []string{
 			"agent.b0b_x-1.01a198ddad1779f0",
 			"agent.b0b_x-1.01a198ddad1779f08261",
@@ -137,6 +144,8 @@ func TestCandidates(t *testing.T) {
 		{"fcanela", HarnessClaude, strings.ToUpper(v4)},
 		{"fcanela", HarnessCodex, "4f2a9c1e-7b03-4d5a-8c0d-1e2f3a4b5c6d"},
 		{"fcanela", HarnessCodex, "g" + v4[1:]},
+		{"fcanela", HarnessPi, v4[:31]},
+		{"fcanela", HarnessPi, strings.ToUpper(v4)},
 	}
 	for _, c := range bad {
 		if got := Candidates(c.owner, c.h, c.hex); got != nil {

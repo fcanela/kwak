@@ -125,3 +125,30 @@ func TestMachineConfigAutostart(t *testing.T) {
 		}
 	}
 }
+
+// pi_agent_dir and responder_harness are additive (spec 5.2, 5.18): a config.json without them keeps
+// its shape on a save, and the responder harness is claude unless the file says pi.
+func TestMachineConfigPiKeys(t *testing.T) {
+	old, err := ParseMachineConfig([]byte(`{"version":1,"server":"https://kwak.test"}`), false)
+	if err != nil || old.PiAgentDir != "" || old.ResponderHarness != "" || old.ResponderHarnessOrDefault() != HarnessClaude {
+		t.Fatalf("old config: %+v %v", old, err)
+	}
+	out, _ := json.Marshal(old)
+	var m map[string]any
+	json.Unmarshal(out, &m)
+	for _, k := range []string{"pi_agent_dir", "responder_harness"} {
+		if _, ok := m[k]; ok {
+			t.Fatalf("an old config gained %s: %s", k, out)
+		}
+	}
+	c, err := ParseMachineConfig([]byte(`{"version":1,"server":"https://kwak.test","pi_agent_dir":"/home/u/.pi/agent",`+
+		`"responder_harness":"pi"}`), false)
+	if err != nil || c.PiAgentDir != "/home/u/.pi/agent" || c.ResponderHarnessOrDefault() != HarnessPi {
+		t.Fatalf("new config: %+v %v", c, err)
+	}
+	// A harness this kwak does not know as a responder is claude, the safe default.
+	c.ResponderHarness = "codex"
+	if c.ResponderHarnessOrDefault() != HarnessClaude {
+		t.Fatal("codex is not a responder harness yet")
+	}
+}

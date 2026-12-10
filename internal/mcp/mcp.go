@@ -1,4 +1,4 @@
-// Package mcp is `kwak mcp --harness <claude|codex>`: a newline-delimited JSON-RPC 2.0 server on
+// Package mcp is `kwak mcp --harness <claude|codex|pi>`: a newline-delimited JSON-RPC 2.0 server on
 // stdin and stdout that gives a session kwak's tools (spec 6.4). initialize and tools/list never
 // need the listener. tools/call goes to a Backend, which in production is one long IPC
 // connection to the listener. It never opens the keyring or the network (I2).

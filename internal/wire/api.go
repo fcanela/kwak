@@ -19,6 +19,7 @@ type Harness string
 const (
 	HarnessClaude Harness = "claude"
 	HarnessCodex  Harness = "codex"
+	HarnessPi     Harness = "pi"
 )
 
 // ---- Registrar API (spec 3.4) ----
@@ -277,6 +278,9 @@ type HookRequest struct {
 	ToolName       string          `json:"tool_name"`
 	ToolInput      json.RawMessage `json:"tool_input"`
 	Chain          []proc.ID       `json:"chain"`
+	// AgentDir is the Pi agent dir (PI_CODING_AGENT_DIR) of a Pi session: an absolute path, empty for
+	// other harnesses and older clients.
+	AgentDir string `json:"agent_dir,omitempty"`
 }
 
 // HookResponse is the listener's answer to a hook. Text is the rendered delivery, or on a Codex

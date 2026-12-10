@@ -119,6 +119,14 @@ func TestOutputExact(t *testing.T) {
 		{wire.HarnessCodex, wire.EventStop, "Stop", true, ""},
 		{wire.HarnessCodex, wire.EventSubagentStop, "SubagentStop", false, ""},
 		{wire.HarnessCodex, wire.EventSessionEnd, "SessionEnd", false, ""},
+		{wire.HarnessPi, wire.EventSessionStart, "SessionStart", false, `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":` + jt + "}}\n"},
+		{wire.HarnessPi, wire.EventPrompt, "UserPromptSubmit", false, `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":` + jt + "}}\n"},
+		{wire.HarnessPi, wire.EventPostTool, "PostToolUse", false, `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":` + jt + "}}\n"},
+		{wire.HarnessPi, wire.EventPostTool, "PostToolUseFailure", false, `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":` + jt + "}}\n"},
+		{wire.HarnessPi, wire.EventStop, "Stop", false, `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":` + jt + "}}\n"},
+		{wire.HarnessPi, wire.EventStop, "Stop", true, ""},
+		{wire.HarnessPi, wire.EventSubagentStop, "SubagentStop", false, ""},
+		{wire.HarnessPi, wire.EventSessionEnd, "SessionEnd", false, ""},
 	}
 	for _, c := range cases {
 		stdin := `{"session_id":"` + wiretest.ClaudeSession + `","cwd":"/x","hook_event_name":"` + c.hev + `","stop_hook_active":` +
@@ -295,6 +303,11 @@ func TestSessionStartWaitsForASlowListener(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
+	var o, e bytes.Buffer
+	mainWith(nil, strings.NewReader(""), &o, &e, func() (string, error) { return "/nonexistent", nil }, nil)
+	if !strings.Contains(e.String(), "<claude|codex|pi>") {
+		t.Errorf("usage does not list pi: %q", e.String())
+	}
 	for _, args := range [][]string{nil, {"claude"}, {"vim", "prompt"}, {"claude", "pre-tool"}, {"claude", "prompt", "x"}} {
 		var out, errOut bytes.Buffer
 		code := mainWith(args, strings.NewReader(""), &out, &errOut, func() (string, error) { return "/nonexistent", nil }, nil)

@@ -2,7 +2,9 @@ package wire
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // Name errors.
@@ -23,6 +25,16 @@ const (
 	testStandingSuffix = "listener-test"
 	testPairSuffix     = "test"
 )
+
+// ValidAgentDir reports whether d can be kept as a Pi agent dir: an absolute path that is already
+// clean, with no control characters (NUL, newline, DEL). Unlike the cwd check it does not look at
+// the disk: the directory belongs to the user's Pi, which the listener may not see the same way.
+func ValidAgentDir(d string) bool {
+	if !filepath.IsAbs(d) || filepath.Clean(d) != d {
+		return false
+	}
+	return !strings.ContainsFunc(d, unicode.IsControl)
+}
 
 // ValidSessionID accepts a canonical 8-4-4-4-12 hex UUID in any case and returns it lowercased.
 func ValidSessionID(id string) (string, error) {
@@ -59,7 +71,7 @@ func SessionHex(sessionID string) (string, error) {
 }
 
 // Candidates returns the 5 session localparts in clash order (spec 3.6, DV-1): Claude takes a
-// growing prefix of the hex, Codex a growing suffix. It returns nil for a bad owner, an unknown
+// growing prefix of the hex, Codex and Pi a growing suffix (both use UUIDv7, whose prefix is a clock). It returns nil for a bad owner, an unknown
 // harness or hex32 that is not 32 lowercase hex digits.
 func Candidates(owner string, h Harness, hex32 string) []string {
 	if !OwnerName.MatchString(owner) || len(hex32) != 32 || !isHex(hex32) {
@@ -71,7 +83,7 @@ func Candidates(owner string, h Harness, hex32 string) []string {
 		switch h {
 		case HarnessClaude:
 			part = hex32[:n]
-		case HarnessCodex:
+		case HarnessCodex, HarnessPi:
 			part = hex32[32-n:]
 		default:
 			return nil

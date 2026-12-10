@@ -78,6 +78,42 @@ func TestAgentCodexTakesTheLastHex(t *testing.T) {
 	}
 }
 
+// Pi ids are UUIDv7 like Codex's, so a Pi agent takes the last hex (DV-23). The same session id
+// as another harness's is another agent, and a harness the registrar does not know is refused.
+func TestAgentPiTakesTheLastHex(t *testing.T) {
+	f, p := pairedFixture(t)
+	a := f.mustAgent(p.key, wire.HarnessPi, wt.CodexSession, "")
+	if a.UserID != mx(codexLP) {
+		t.Fatalf("pi agent %s, want %s", a.UserID, mx(codexLP))
+	}
+	if again := f.mustAgent(p.key, wire.HarnessPi, wt.CodexSession, ""); again.UserID != a.UserID {
+		t.Fatalf("the same Pi session got %s the second time", again.UserID)
+	}
+	if h := f.mustAgent(p.key, wire.HarnessPi, wt.CodexSession, "tests"); h.UserID == a.UserID || !strings.HasPrefix(h.UserID, a.UserID[:len(a.UserID)-len(":"+wt.ServerName)]) {
+		t.Fatalf("pi helper %s", h.UserID)
+	}
+	if code, _, e := f.agent(p.key, "gemini", wt.CodexSession, ""); code != 400 || e.Errcode != wire.ErrBadRequest {
+		t.Fatalf("unknown harness: %d %+v", code, e)
+	}
+}
+
+// The same session id under codex and under pi maps to the same first candidate, so the second
+// harness takes the next rung of the ladder: two users, each stable on a repeat registration.
+func TestAgentCodexPiSameSessionCollide(t *testing.T) {
+	f, p := pairedFixture(t)
+	c := f.mustAgent(p.key, wire.HarnessCodex, wt.CodexSession, "")
+	pi := f.mustAgent(p.key, wire.HarnessPi, wt.CodexSession, "")
+	if c.UserID == pi.UserID {
+		t.Fatalf("codex and pi share %s", c.UserID)
+	}
+	if again := f.mustAgent(p.key, wire.HarnessCodex, wt.CodexSession, ""); again.UserID != c.UserID {
+		t.Fatalf("codex moved from %s to %s", c.UserID, again.UserID)
+	}
+	if again := f.mustAgent(p.key, wire.HarnessPi, wt.CodexSession, ""); again.UserID != pi.UserID {
+		t.Fatalf("pi moved from %s to %s", pi.UserID, again.UserID)
+	}
+}
+
 func TestAgentClashLadder(t *testing.T) {
 	f, p := pairedFixture(t)
 	hex, _ := wire.SessionHex(wt.ClaudeSession)

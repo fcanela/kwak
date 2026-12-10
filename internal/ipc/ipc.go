@@ -313,3 +313,16 @@ func Call(ctx context.Context, path string, dialTimeout time.Duration, req, repl
 	}
 	return json.Unmarshal(line, reply)
 }
+
+// LockWait is Lock that retries while another holder has the lock, for up to timeout. It
+// returns ErrLocked when the lock stays held that long.
+func LockWait(path string, timeout time.Duration) (release func(), err error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		release, err = Lock(path)
+		if !errors.Is(err, ErrLocked) || !time.Now().Before(deadline) {
+			return release, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

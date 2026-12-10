@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,45 @@ type MachineConfig struct {
 	// session sends a question while the listener is down (decision 46). Missing is on. Only kwak
 	// config autostart writes it.
 	ListenerAutostart *bool `json:"listener_autostart,omitempty"`
+	// PiAgentDir is the Pi environment (PI_CODING_AGENT_DIR, an absolute path) for runs that have
+	// no agent dir of their own: a responder run, or a Pi session whose hook sent none. A session's
+	// own agent dir wins over it. Empty inherits the listener's environment. Only kwak config
+	// pi-agent-dir writes it (spec 5.11, 5.18).
+	PiAgentDir string `json:"pi_agent_dir,omitempty"`
+	// PiAgentDirs are the Pi environments the owner approved for unattended runs: absolute clean
+	// paths. A background run of a Pi session uses the agent dir its hook reported only if it is
+	// here or is PiAgentDir, because that dir loads extensions that run with the listener's rights.
+	// kwak setup pi --write (run by the owner) adds one and --remove drops it (spec 5.11, 6.5).
+	PiAgentDirs []string `json:"pi_agent_dirs,omitempty"`
+	// ResponderHarness picks the harness of responder runs: claude (missing, the default) or pi.
+	// Only kwak config responder-harness writes it (spec 5.18).
+	ResponderHarness Harness `json:"responder_harness,omitempty"`
+}
+
+// PiDirApproved reports whether d is a Pi environment the owner approved for unattended runs: the
+// pi_agent_dir fallback or one of pi_agent_dirs. An empty or unclean d never is.
+func (c MachineConfig) PiDirApproved(d string) bool {
+	if !ValidAgentDir(d) {
+		return false
+	}
+	if c.PiAgentDir != "" && filepath.Clean(c.PiAgentDir) == d {
+		return true
+	}
+	for _, a := range c.PiAgentDirs {
+		if ValidAgentDir(a) && a == d {
+			return true
+		}
+	}
+	return false
+}
+
+// ResponderHarnessOrDefault is the harness of responder runs: pi when the file says so, else
+// claude. A value this kwak cannot run as a responder is claude too.
+func (c MachineConfig) ResponderHarnessOrDefault() Harness {
+	if c.ResponderHarness == HarnessPi {
+		return HarnessPi
+	}
+	return HarnessClaude
 }
 
 // Autostart reports whether kwak mcp may start the listener's user service (listener_autostart).

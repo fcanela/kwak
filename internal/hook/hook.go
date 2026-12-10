@@ -83,7 +83,9 @@ type blockOutput struct {
 	Reason   string `json:"reason"`
 }
 
-// Output is what the hook prints for the listener's text, or nil. hookEvent is stdin's
+// Output is what the hook prints for the listener's text, or nil. Pi uses the Claude shape for every
+// event, Stop included (spec 6.5); what differs is the text, which the listener makes a fixed
+// notice for Pi's session-start, prompt and Stop. hookEvent is stdin's
 // hook_event_name; only Claude's post-tool reads it, to tell PostToolUseFailure apart.
 func Output(h wire.Harness, event, hookEvent string, stopActive bool, text string) []byte {
 	if text == "" {
@@ -132,7 +134,7 @@ func Dial(socket string) Caller {
 	}
 }
 
-// NewMain returns `kwak hook <claude|codex> <event>`. procs is read only on Windows.
+// NewMain returns `kwak hook <claude|codex|pi> <event>`. procs is read only on Windows.
 func NewMain(procs proc.Reader) MainFunc {
 	chain := proc.ClientChain(runtime.GOOS, procs)
 	return func(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -142,7 +144,7 @@ func NewMain(procs proc.Reader) MainFunc {
 
 func mainWith(args []string, stdin io.Reader, stdout, stderr io.Writer, socket func() (string, error), chain func() []proc.ID) int {
 	if len(args) != 2 || !wire.ValidHarness(wire.Harness(args[0])) || !wire.ValidEvent(args[1]) {
-		fmt.Fprintln(stderr, "usage: kwak hook <claude|codex> <session-start|prompt|post-tool|stop|session-end|subagent-stop>")
+		fmt.Fprintln(stderr, "usage: kwak hook <claude|codex|pi> <session-start|prompt|post-tool|stop|session-end|subagent-stop>")
 		return 0
 	}
 	path, err := socket()

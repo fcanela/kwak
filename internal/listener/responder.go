@@ -84,7 +84,8 @@ func EnsureResponderDir(dir string) error {
 }
 
 // responderArgv fills a responder command for the run of s: the follow-up command once the
-// session's own hook was seen (the harness then has the session), else the first one. The
+// harness has the session (a hook of it was seen, or a run of it exited cleanly), else the first
+// one. The
 // commands are config.json's, else the default of the session's harness. exes is resume_exe, read
 // at start like for background resume: {exe} is the path of the session's harness and {claude}
 // the path of claude. The two commands are set together or not at all, so a follow-up never runs
@@ -109,7 +110,7 @@ func responderArgv(c *MachineConfig, exes map[wire.Harness]string, s *session, h
 		}
 	}
 	tmpl := first
-	if !s.LastHook.IsZero() {
+	if !s.LastHook.IsZero() || s.RunClean {
 		tmpl = cont
 	}
 	prompt := responderPrompt

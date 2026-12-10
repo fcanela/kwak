@@ -408,6 +408,9 @@ func (l *Listener) startResume(key string) {
 		logf.Close()
 		l.mu.Lock()
 		rs := l.runEndLocked(key, r, clean)
+		if s := l.st.Sessions[key]; s != nil && clean && !s.RunClean {
+			s.RunClean, l.dirty = true, true
+		}
 		seen := r.seen
 		l.mu.Unlock()
 		l.react(rs)

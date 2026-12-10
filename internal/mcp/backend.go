@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fcanela/kwak/internal/harness"
 	"github.com/fcanela/kwak/internal/ipc"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -176,6 +177,22 @@ func (b *IPC) startLocked(ctx context.Context) string {
 	}
 }
 
+// takenForOlder reports whether a hello refused with bad_input is taken for an older listener.
+// A 0.1.0 listener refuses the hello of a harness it does not know that way, and its refusal has
+// no "kwak" field, the listener's own version. The refusal does not say why, so this is a guess:
+// it holds when this kwak knows the harness and the listener does not report a version that is
+// this kwak's or newer.
+func (b *IPC) takenForOlder(h wire.Harness, listener string) bool {
+	if _, known := harness.Lookup(h); !known {
+		return false
+	}
+	if listener == "" {
+		return true
+	}
+	cmp, err := wire.CompareVersions(listener, wire.Version)
+	return err == nil && cmp < 0
+}
+
 // connect dials and says hello. It holds b.mu.
 func (b *IPC) connect(ctx context.Context) string {
 	dctx, cancel := context.WithTimeout(ctx, DialTimeout)
@@ -188,7 +205,8 @@ func (b *IPC) connect(ctx context.Context) string {
 	c.SetDeadline(time.Now().Add(HelloTimeout))
 	lr := ipc.NewLineReader(c)
 	var ack wire.Ack
-	err = ipc.WriteLine(c, b.Hello())
+	hello := b.Hello()
+	err = ipc.WriteLine(c, hello)
 	if err == nil {
 		var line []byte
 		if line, err = lr.Next(); err == nil {
@@ -202,6 +220,9 @@ func (b *IPC) connect(ctx context.Context) string {
 	}
 	if !ack.OK {
 		c.Close()
+		if ack.Err == wire.IPCErrBadInput && b.takenForOlder(hello.Harness, ack.Kwak) {
+			return TextListenerOlder
+		}
 		return errText(ack.Err)
 	}
 	if ack.Kwak != "" {

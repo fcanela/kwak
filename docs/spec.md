@@ -2080,6 +2080,11 @@ the session's harness may have gone away; 5.8 says when it counts.
 - **Versions.** `hook` and `mcp_hello` carry the binary's version (`"kwak":"0.1.0"`), and the
   listener answers with its own. A client newer than the listener gets empty hook answers and the tool
   error "the kwak listener is older than kwak; run kwak install to restart it" (7.4).
+  A listener from before decision 50 does not know a harness added later, such as Pi: it refuses
+  that `mcp_hello` with `bad_input` and without the `kwak` field, its own version. The refusal does
+  not say why. When the MCP server knows the harness itself, and the refusal names no listener
+  version that is its own or newer, it takes the listener for an older one and gives the same tool
+  error (decision 52).
 
 ```json
 // hook -> listener

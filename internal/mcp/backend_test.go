@@ -296,6 +296,40 @@ func TestListenerOlder(t *testing.T) {
 	}
 }
 
+// What the client reports when the listener refuses its hello with bad_input. A 0.1.0 listener
+// does that for a harness added later, and its refusal carries no "kwak" field (its own version).
+// For a harness this kwak knows the client takes the listener for an older one and says how to fix
+// it. It stays an input error for a name this kwak does not know either, and when the refusal
+// carries a listener version that is not older.
+func TestHelloRefusedWithBadInput(t *testing.T) {
+	const refusal = `{"v":1,"ok":false,"err":"bad_input"}`
+	call := func(h wire.Harness, reply string) (string, bool, int) {
+		fl := listen(t, &fakeListener{hello: func(string) string { return reply },
+			tool: func(req wire.ToolRequest, _ string) string { return okReply(req, "ok") }})
+		hello := wire.MCPHello{V: 1, Kwak: wire.Version, Op: wire.OpMCPHello, Harness: h}
+		text, isErr := backend(fl.path, hello).Call(ctx(t), "status", nil, Meta{})
+		_, tools := fl.seen()
+		return text, isErr, len(tools)
+	}
+	for _, h := range harness.All {
+		if text, isErr, tools := call(h.Name, refusal); text != TextListenerOlder || !isErr || tools != 0 {
+			t.Errorf("%s: got %q %v, %d tool calls", h.Name, text, isErr, tools)
+		}
+	}
+	if text, isErr, _ := call("gemini", refusal); text != TextBadInput || !isErr {
+		t.Errorf("a harness this kwak does not know: got %q %v", text, isErr)
+	}
+	for _, ver := range []string{wire.Version, "9.0.0"} {
+		reply := `{"v":1,"ok":false,"err":"bad_input","kwak":"` + ver + `"}`
+		if text, isErr, _ := call("pi", reply); text != TextBadInput || !isErr {
+			t.Errorf("a refusal from listener %s: got %q %v", ver, text, isErr)
+		}
+	}
+	if text, _, _ := call("pi", `{"v":1,"ok":false,"err":"bad_input","kwak":"0.0.9"}`); text != TextListenerOlder {
+		t.Errorf("a refusal from listener 0.0.9: got %q", text)
+	}
+}
+
 func TestMainHello(t *testing.T) {
 	fl := listen(t, &fakeListener{tool: func(req wire.ToolRequest, _ string) string { return okReply(req, "ok") }})
 	env := map[string]string{harness.Claude.EnvSession: wiretest.ClaudeSession}

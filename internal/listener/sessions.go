@@ -134,7 +134,7 @@ func (l *Listener) hookOp(req wire.HookRequest, chain []proc.ID, claimed bool) w
 			l.subagentStopLocked(s, req.AgentID)
 		}
 	default:
-		if s := l.st.Sessions[key]; req.Cwd != "" && (s == nil || !l.inTree(s, chain) && !l.liveElsewhere(s, chain)) {
+		if s := l.st.Sessions[key]; req.Cwd != "" && (s == nil || !l.inTree(s, chain) && !l.heldElsewhere(s, chain)) {
 			// kwak missed this session's start or resume, for example because the listener was down
 			// then: take it now, as its SessionStart would have (decisions 47 and 49). The delivery
 			// below drains its inbox, under this hook's own rules.
@@ -223,7 +223,7 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 	s := l.st.Sessions[key]
 	var ensures []string
 	if s != nil {
-		if l.liveElsewhere(s, chain) {
+		if l.heldElsewhere(s, chain) {
 			l.log.Warn("session start refused: the session is live in another process tree", "session", key)
 			return "", 0, nil
 		}
@@ -272,6 +272,19 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 	}
 	text, more := l.drainLocked(s, "", &s.Inbox, s.Agent, now)
 	return text, more, ensures
+}
+
+// heldElsewhere reports whether a process outside chain still runs a known session, so a start or
+// a hook from chain must not take it over (spec 5.7). An ended session is held by no process: its
+// harness may live on with another session (/clear, a switch to another session), and the session
+// can then be resumed in a new process. One exception: while a background run of the session is
+// there, only that run takes it, so a run that did not stop in time still refuses the owner's
+// SessionStart (5.11) and another process's hook does not get what the run is credited with.
+func (l *Listener) heldElsewhere(s *session, chain []proc.ID) bool {
+	if !l.liveElsewhere(s, chain) {
+		return false
+	}
+	return s.Ended == nil || l.running[s.Key] != nil && !l.ownChild(chain)
 }
 
 // liveElsewhere reports whether a known session's harness may still be alive outside chain. Without

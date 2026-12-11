@@ -243,12 +243,12 @@ func loadHooks(existing []byte) (doc, hooks *object, err error) {
 		return doc, hooks, nil
 	}
 	if doc, err = parseObject(existing); err != nil {
-		return nil, nil, fmt.Errorf("hooks.json is not valid: %v", err)
+		return nil, nil, fmt.Errorf("not valid: %v", err)
 	}
 	hooks = newObject()
 	if raw, ok := doc.vals["hooks"]; ok && string(raw) != "null" {
 		if hooks, err = parseObject(raw); err != nil {
-			return nil, nil, fmt.Errorf("hooks.json: \"hooks\" is not an object: %v", err)
+			return nil, nil, fmt.Errorf("\"hooks\" is not an object: %v", err)
 		}
 	}
 	return doc, hooks, nil
@@ -258,7 +258,7 @@ func groupsOf(hooks *object, name string) ([]json.RawMessage, error) {
 	var groups []json.RawMessage
 	if raw, ok := hooks.vals[name]; ok && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &groups); err != nil {
-			return nil, fmt.Errorf("hooks.json: %s is not a list: %v", name, err)
+			return nil, fmt.Errorf("%s is not a list: %v", name, err)
 		}
 	}
 	return groups, nil
@@ -471,7 +471,7 @@ func findBlock(ls []string) (begin, end int, err error) {
 		}
 	}
 	if begin >= 0 {
-		return -1, -1, errors.New("config.toml has kwak's start marker but no end marker; fix it by hand")
+		return -1, -1, errors.New("kwak's start marker has no end marker; fix it by hand")
 	}
 	return -1, -1, nil
 }
@@ -499,7 +499,7 @@ func kwakSpan(entries []tomlEntry, ls []string, begin, end int) (int, error) {
 		return to, nil
 	}
 	if start < 0 {
-		return 0, errors.New("kwak's block in config.toml does not start with [mcp_servers.kwak]; fix it by hand")
+		return 0, errors.New("kwak's block does not start with [mcp_servers.kwak]; fix it by hand")
 	}
 	to := end
 	for to > start+1 && isDecor(ls[to-1]) {

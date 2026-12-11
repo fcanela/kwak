@@ -116,6 +116,78 @@ func TestSessionResumedWhileListenerDown(t *testing.T) {
 	}
 }
 
+// endedInLiveProcess starts sid1 in a harness process, ends it there while the process stays alive,
+// and leaves a message waiting for it. replaced ends it as /clear does, with a new session in the
+// same process; otherwise only its SessionEnd hook runs. It returns the harness process.
+func endedInLiveProcess(t *testing.T, e *env, replaced bool) proc.ID {
+	t.Helper()
+	h := e.claudeTree(100)
+	e.child(h, 110)
+	e.mcp(e.child(h, 120).PID, "claude", "")
+	e.start(110, "claude", sid1, "startup", cwd)
+	uid := e.waitAgent(k1)
+	e.clk.Advance(time.Minute)
+	if replaced {
+		e.start(110, "claude", sid2, "clear", cwd)
+	} else {
+		e.hook(110, hookReq("claude", wire.EventSessionEnd, sid1, cwd))
+	}
+	if e.session(k1).Ended == nil {
+		t.Fatal("the session did not end")
+	}
+	e.deliver(event("$m", bob, e.clk.Now(), text("which port?", uid)))
+	return h
+}
+
+// A session that ended while its harness process lives on (/clear, or a switch to another
+// session) is resumed in a new process: its SessionStart is accepted, since the old process no
+// longer runs it, and the messages that waited for it are delivered there.
+func TestEndedSessionResumedWhileItsOldProcessLives(t *testing.T) {
+	for name, replaced := range map[string]bool{"replaced by a new session": true, "ended by its hook": false} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.connect()
+			h := endedInLiveProcess(t, e, replaced)
+			h2 := e.claudeTree(300)
+			e.child(h2, 310)
+			c := e.mcp(e.child(h2, 320).PID, "claude", "")
+			if r := e.start(310, "claude", sid1, "resume", cwd); !strings.Contains(r.Text, "which port?") {
+				t.Fatalf("the resume did not deliver the waiting message: %+v", r)
+			}
+			if s := e.session(k1); s.Ended != nil || s.HarnessProc == nil || *s.HarnessProc != h2 {
+				t.Fatalf("the session was not taken over: %+v", s)
+			}
+			if r := e.tool(c, "send", `{"text":"hello"}`); r.IsError {
+				t.Fatalf("send after the resume: %+v", r)
+			}
+			if s := e.session(k2); replaced && (s.Ended != nil || s.HarnessProc == nil || *s.HarnessProc != h) {
+				t.Fatalf("the resume changed the session that replaced it: %+v", s)
+			}
+		})
+	}
+}
+
+// The same when kwak missed the resume (decision 49): the next hook of the new process takes the
+// ended session over, also while its old process lives.
+func TestEndedSessionTakenAtALaterHookWhileItsOldProcessLives(t *testing.T) {
+	e := newEnv(t)
+	e.connect()
+	endedInLiveProcess(t, e, true)
+	h2 := e.claudeTree(300)
+	e.child(h2, 310)
+	c := e.mcp(e.child(h2, 320).PID, "claude", "")
+	r := e.hook(310, hookReq("claude", wire.EventPostTool, sid1, cwd))
+	if !strings.Contains(r.Text, "which port?") {
+		t.Fatalf("the hook did not deliver the waiting message: %+v", r)
+	}
+	if s := e.session(k1); s.Ended != nil || s.HarnessProc == nil || *s.HarnessProc != h2 {
+		t.Fatalf("the session was not taken over: %+v", s)
+	}
+	if r := e.tool(c, "send", `{"text":"hello"}`); r.IsError {
+		t.Fatalf("send after the hook: %+v", r)
+	}
+}
+
 // A session joins kwak at its first send, reply or helper call, not at its start (decision 48):
 // hooks, status, thread and a reload make no agent.
 func TestSessionGetsAgentAtFirstUse(t *testing.T) {

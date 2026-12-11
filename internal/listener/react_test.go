@@ -503,6 +503,69 @@ func TestYouWinGivesUpAfterTheBound(t *testing.T) {
 	e.endRun(0)
 }
 
+// The same when the stubborn run already sent its SessionEnd: the session has ended, but its run
+// is still there, so the owner's SessionStart is refused.
+func TestYouWinGivesUpAfterTheBoundWhenTheRunEndedItsSession(t *testing.T) {
+	e := resumeEnv(t, wire.ResumeReplies)
+	e.runner.stubborn = true
+	dir := t.TempDir()
+	e.dirs[dir] = true
+	e.endedClaude(100, sid1, dir, "$root")
+	e.procs.Kill(100)
+	e.deliver(event("$a", bob, e.clk.Now(), inThread(text("first answer"), "$root")))
+	e.resumeNow()
+	e.runTree(500)
+	e.start(510, "claude", sid1, "resume", dir)
+	e.hook(510, hookReq("claude", wire.EventSessionEnd, sid1, dir))
+	e.claudeTree(300)
+	e.child(proc.ID{PID: 300, Start: 300}, 310)
+	done := make(chan wire.HookResponse, 1)
+	timers := e.clk.waiting()
+	go func() { done <- e.start(310, "claude", sid1, "resume", dir) }()
+	eventually(t, "the stop to wait", func() bool { return e.clk.waiting() > timers })
+	e.clk.Advance(stopWait)
+	select {
+	case r := <-done:
+		if r.Text != "" || !r.OK {
+			t.Fatalf("%+v", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the SessionStart never answered")
+	}
+	if s := e.session(k1); s.Ended == nil || containsID(s.Candidates, proc.ID{PID: 300, Start: 300}) {
+		t.Fatal("the session moved while its run still ran")
+	}
+	e.endRun(0)
+}
+
+// An ended session whose old process lives is not taken at a later hook of another process while
+// its background run is starting: the run would be credited with messages it never saw. The run's
+// own SessionStart is served, also with the old process alive.
+func TestEndedSessionWithARunIsNotTakenAtALaterHook(t *testing.T) {
+	e := resumeEnv(t, wire.ResumeReplies)
+	dir := t.TempDir()
+	e.dirs[dir] = true
+	e.endedClaude(100, sid1, dir, "$root") // its process stays alive
+	e.deliver(event("$a", bob, e.clk.Now(), inThread(text("first answer"), "$root")))
+	e.resumeNow()
+	if e.runner.count() != 1 {
+		t.Fatal("no run")
+	}
+	e.claudeTree(300)
+	e.child(proc.ID{PID: 300, Start: 300}, 310)
+	if r := e.hook(310, hookReq("claude", wire.EventPostTool, sid1, dir)); r.Text != "" {
+		t.Fatalf("the hook of another process got %q", r.Text)
+	}
+	if s := e.session(k1); s.Ended == nil || len(s.Inbox.Items) != 1 {
+		t.Fatalf("the session was taken while its run was starting: %+v", s)
+	}
+	e.runTree(500)
+	if r := e.start(510, "claude", sid1, "resume", dir); !strings.Contains(r.Text, "first answer") {
+		t.Fatalf("the run's SessionStart printed %q", r.Text)
+	}
+	e.endRun(0)
+}
+
 // "You win" before the run printed anything: the owner gets the waiting messages and no notice.
 func TestYouWinBeforeTheRunPrinted(t *testing.T) {
 	e := resumeEnv(t, wire.ResumeReplies)

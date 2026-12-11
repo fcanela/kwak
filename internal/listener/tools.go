@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fcanela/kwak/internal/matrix"
+	"github.com/fcanela/kwak/internal/proc"
 	"github.com/fcanela/kwak/internal/render"
 	"github.com/fcanela/kwak/internal/wire"
 )
@@ -179,7 +180,10 @@ func (l *Listener) resolveLocked(c *client, meta string) *session {
 		return cands[0]
 	}
 	if c.env != "" {
-		if s := l.st.Sessions[sessionKey(c.harness, c.env)]; s != nil && s.Ended == nil {
+		// Not a session that runs in another live process: it was resumed there, and this
+		// connection belongs to the process it left.
+		if s := l.st.Sessions[sessionKey(c.harness, c.env)]; s != nil && s.Ended == nil &&
+			!(c.hOK && l.liveElsewhere(s, []proc.ID{c.h})) {
 			return s
 		}
 	}

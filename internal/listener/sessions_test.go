@@ -167,6 +167,40 @@ func TestEndedSessionResumedWhileItsOldProcessLives(t *testing.T) {
 	}
 }
 
+// After the takeover the old process no longer reaches the session: its MCP server still carries
+// the session's id in its environment, but the session now runs in another live process.
+func TestOldProcessCannotUseASessionResumedElsewhere(t *testing.T) {
+	e := newEnv(t)
+	e.connect()
+	h := e.claudeTree(100)
+	e.child(h, 110)
+	old := e.mcp(e.child(h, 120).PID, "claude", sid1)
+	e.start(110, "claude", sid1, "startup", cwd)
+	uid := e.waitAgent(k1)
+	e.hook(110, hookReq("claude", wire.EventSessionEnd, sid1, cwd))
+	h2 := e.claudeTree(300)
+	e.child(h2, 310)
+	e.start(310, "claude", sid1, "resume", cwd)
+	e.deliver(event("$m", bob, e.clk.Now(), text("which port?", uid)))
+	refused := func(when string) {
+		t.Helper()
+		e.clk.instant = true
+		defer func() { e.clk.instant = false }()
+		if r := e.tool(old, "inbox", `{}`); !r.IsError || r.Text != textNotSeen {
+			t.Fatalf("the old process's tool call %s: %+v", when, r)
+		}
+		if n := len(e.items(k1)); n != 1 {
+			t.Fatalf("the old process drained %d %s", 1-n, when)
+		}
+	}
+	refused("before the new process's MCP server connected")
+	c := e.mcp(e.child(h2, 320).PID, "claude", sid1)
+	refused("after it connected")
+	if r := e.tool(c, "inbox", `{}`); r.IsError || !strings.Contains(r.Text, "which port?") {
+		t.Fatalf("the new process's tool call: %+v", r)
+	}
+}
+
 // The same when kwak missed the resume (decision 49): the next hook of the new process takes the
 // ended session over, also while its old process lives.
 func TestEndedSessionTakenAtALaterHookWhileItsOldProcessLives(t *testing.T) {

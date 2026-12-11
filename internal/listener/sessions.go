@@ -277,9 +277,14 @@ func (l *Listener) startLocked(req wire.HookRequest, key, id string, chain []pro
 // heldElsewhere reports whether a process outside chain still runs a known session, so a start or
 // a hook from chain must not take it over (spec 5.7). An ended session is held by no process: its
 // harness may live on with another session (/clear, a switch to another session), and the session
-// can then be resumed in a new process.
+// can then be resumed in a new process. One exception: while a background run of the session is
+// there, only that run takes it, so a run that did not stop in time still refuses the owner's
+// SessionStart (5.11) and another process's hook does not get what the run is credited with.
 func (l *Listener) heldElsewhere(s *session, chain []proc.ID) bool {
-	return s.Ended == nil && l.liveElsewhere(s, chain)
+	if !l.liveElsewhere(s, chain) {
+		return false
+	}
+	return s.Ended == nil || l.running[s.Key] != nil && !l.ownChild(chain)
 }
 
 // liveElsewhere reports whether a known session's harness may still be alive outside chain. Without

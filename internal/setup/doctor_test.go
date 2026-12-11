@@ -355,6 +355,42 @@ func TestDoctorProblems(t *testing.T) {
 	}
 }
 
+// Doctor names the Codex file a warning is about once, by its path.
+func TestDoctorNamesACodexFileOnce(t *testing.T) {
+	cases := []struct {
+		name, file string
+		setup      func(t *testing.T, codex string)
+		want       string
+	}{
+		{"hooks.json kwak cannot read", "hooks.json", func(t *testing.T, codex string) {
+			write(t, filepath.Join(codex, "hooks.json"), `{"hooks":[]}`)
+		}, " has no kwak hooks"},
+		{"hooks.json of another kwak", "hooks.json", func(t *testing.T, codex string) {
+			runSetup(t, env{home: codex, exe: "/old/kwak", goos: "linux"}, "codex", "--write")
+		}, " differ from this kwak"},
+		{"config.toml without kwak's server", "config.toml", func(t *testing.T, codex string) {
+			write(t, filepath.Join(codex, "config.toml"), "model = \"x\"\n")
+		}, " has no [mcp_servers.kwak]"},
+	}
+	for _, c := range cases {
+		f := newFixture(t)
+		codex := filepath.Join(f.home, ".codex")
+		c.setup(t, codex)
+		_, out := f.doctor(t)
+		var lines []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, " codex: ") {
+				lines = append(lines, l)
+			}
+		}
+		got := strings.Join(lines, "\n")
+		// The name is counted outside the Codex home, whose own path may hold it.
+		if !strings.Contains(got, filepath.Join(codex, c.file)+c.want) || strings.Count(strings.ReplaceAll(got, codex, ""), c.file) != 1 {
+			t.Errorf("%s:\n%s", c.name, got)
+		}
+	}
+}
+
 func TestDoctorCanonicalCodexHome(t *testing.T) {
 	for _, rel := range []bool{false, true} {
 		f := newFixture(t)

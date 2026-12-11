@@ -300,28 +300,35 @@ func TestForeignServer(t *testing.T) {
 	}
 }
 
+// A file kwak cannot edit is left alone by --write and --remove, and the error names it once,
+// by its path.
 func TestBadFilesWriteNothing(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"hooks.json not JSON":   {"hooks.json": "{nope"},
-		"hooks.json array":      {"hooks.json": "[]"},
-		"hooks not an object":   {"hooks.json": `{"hooks":[]}`},
-		"event not a list":      {"hooks.json": `{"hooks":{"Stop":{}}}`},
-		"start marker, no end":  {"config.toml": markerBegin + "\n[mcp_servers.kwak]\n"},
-		"trailing data in JSON": {"hooks.json": `{} {}`},
+	for name, c := range map[string]struct{ file, data, want string }{
+		"hooks.json not JSON":   {"hooks.json", "{nope", "not valid: "},
+		"hooks.json array":      {"hooks.json", "[]", "not valid: "},
+		"hooks not an object":   {"hooks.json", `{"hooks":[]}`, `"hooks" is not an object: `},
+		"event not a list":      {"hooks.json", `{"hooks":{"Stop":{}}}`, "Stop is not a list: "},
+		"trailing data in JSON": {"hooks.json", `{} {}`, "not valid: "},
+		"start marker, no end": {"config.toml", markerBegin + "\n[mcp_servers.kwak]\n",
+			"kwak's start marker has no end marker; fix it by hand"},
+		"block without kwak's table first": {"config.toml", markerBegin + "\nmodel = \"x\"\n[mcp_servers.kwak]\n" + markerEnd + "\n",
+			"kwak's block does not start with [mcp_servers.kwak]; fix it by hand"},
 	} {
-		home := codexHome(t)
-		for f, data := range files {
-			write(t, filepath.Join(home, f), data)
-		}
-		code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", "--write")
-		if code != 1 || errOut == "" {
-			t.Errorf("%s: exit %d, stderr %q", name, code, errOut)
-		}
-		for _, f := range []string{"config.toml", "hooks.json"} {
-			want, inFiles := files[f]
-			got, err := os.ReadFile(filepath.Join(home, f))
-			if inFiles && string(got) != want || !inFiles && err == nil {
-				t.Errorf("%s: %s was written", name, f)
+		for _, action := range []string{"--write", "--remove"} {
+			home := codexHome(t)
+			write(t, filepath.Join(home, c.file), c.data)
+			code, _, errOut := runSetup(t, env{home: home, exe: exe, goos: "linux"}, "codex", action)
+			// The name is counted outside the home, whose own path may hold it.
+			path := filepath.Join(home, c.file)
+			if code != 1 || !strings.Contains(errOut, "kwak setup codex: "+path+": "+c.want) ||
+				strings.Count(strings.ReplaceAll(errOut, home, ""), c.file) != 1 {
+				t.Errorf("%s, %s: exit %d, stderr %q", name, action, code, errOut)
+			}
+			for _, f := range []string{"config.toml", "hooks.json"} {
+				got, err := os.ReadFile(filepath.Join(home, f))
+				if f == c.file && string(got) != c.data || f != c.file && err == nil {
+					t.Errorf("%s, %s: %s was written", name, action, f)
+				}
 			}
 		}
 	}
